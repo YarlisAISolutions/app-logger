@@ -60,6 +60,8 @@ public final class Build {
     private static final String TEST_MAIN = "com.yarlis.applogger.testkit.TestMain";
     private static final String MODULE_NAME = "com.yarlis.applogger";
     private static final String PACKAGE_DIR = "com/yarlis/applogger";
+    /** The agent skill in {@code skills/} that is bundled into the JAR. */
+    private static final String SKILL_NAME = "app-logger";
     private static final String VENDOR = "Yarlis AI Solutions";
     private static final List<String> RUNTIME_MODULES = List.of("java.base", "jdk.httpserver", "jdk.charsets");
     private static final int BASE_RELEASE = 17;
@@ -258,10 +260,38 @@ public final class Build {
 
         int copied = copyTree(root.resolve("src/main/resources"), classes);
         System.out.println("copied " + copied + " resources");
+        int skillFiles = bundleSkill(classes.resolve(PACKAGE_DIR).resolve("skill"));
+        System.out.println("bundled " + skillFiles + " agent skill files from skills/" + SKILL_NAME);
 
         writeVersionProperties(classes.resolve(PACKAGE_DIR).resolve("version.properties"));
 
         compileOverlay(classes);
+    }
+
+    /**
+     * Copies the agent skill {@code skills/app-logger} into the classes directory, so that
+     * {@code applogger skill install} works offline and always installs the skill that
+     * matches the JAR. Also writes {@code index.txt}, one '/'-separated relative path per
+     * line, because the contents of a JAR cannot be listed portably at run time.
+     *
+     * @return the number of files bundled
+     */
+    private int bundleSkill(Path target) throws IOException {
+        Path source = root.resolve("skills").resolve(SKILL_NAME);
+        if (!Files.isRegularFile(source.resolve("SKILL.md"))) {
+            throw new BuildException("agent skill missing: skills/" + SKILL_NAME + "/SKILL.md");
+        }
+        Path destination = target.resolve(SKILL_NAME);
+        List<String> index = new ArrayList<>();
+        for (Path file : sortedTree(source, false)) {
+            String relative = toSlashes(source.relativize(file));
+            Path to = destination.resolve(source.relativize(file).toString());
+            Files.createDirectories(to.getParent());
+            Files.copy(file, to, StandardCopyOption.REPLACE_EXISTING);
+            index.add(relative);
+        }
+        Files.writeString(target.resolve("index.txt"), String.join("\n", index) + "\n", StandardCharsets.UTF_8);
+        return index.size();
     }
 
     /** Compiles {@code src/main/java22} into {@code out/classes-22} when the JDK can. */
