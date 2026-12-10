@@ -244,19 +244,28 @@ public final class Scanner implements AutoCloseable {
         }
         AtomicReference<SourceSnapshot> result = new AtomicReference<>();
         CountDownLatch done = new CountDownLatch(1);
-        Thread worker = workers.newThread(() -> {
-            try {
-                result.set(scan(config, next, reader, matchBudget, path -> state.reading = path));
-            } catch (Throwable t) {
-                result.set(failed(config, next, describe(t, null)));
-            } finally {
-                done.countDown();
-            }
-        });
-        state.reading = null;
-        state.worker = worker;
-        state.workerDone = done;
-        worker.start();
+        Thread worker;
+        try {
+            worker = workers.newThread(() -> {
+                try {
+                    result.set(scan(config, next, reader, matchBudget, path -> state.reading = path));
+                } catch (Throwable t) {
+                    result.set(failed(config, next, describe(t, null)));
+                } finally {
+                    done.countDown();
+                }
+            });
+            state.reading = null;
+            state.worker = worker;
+            state.workerDone = done;
+            worker.start();
+        } catch (Throwable t) {
+            // The worker never ran (for example "unable to create native thread"), so nothing
+            // is blocked: open the latch, or every later scan of this source would be refused.
+            done.countDown();
+            String reason = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            return failed(config, next, "could not start the scan worker: " + reason);
+        }
         try {
             if (done.await(scanTimeout.toNanos(), TimeUnit.NANOSECONDS)) {
                 return result.get();

@@ -75,10 +75,7 @@ final class Auth {
         if (hostHeader == null) {
             return false;
         }
-        String configured = configuredHost == null ? "" : configuredHost.trim().toLowerCase(Locale.ROOT);
-        if (configured.startsWith("[") && configured.endsWith("]")) {
-            configured = configured.substring(1, configured.length() - 1);
-        }
+        String configured = bare(configuredHost);
         boolean configuredIsIpv6 = configured.indexOf(':') >= 0;
         String host = hostHeader.trim().toLowerCase(Locale.ROOT);
         if (host.startsWith("[")) {
@@ -103,5 +100,28 @@ final class Auth {
         }
         return name.equals("localhost") || name.equals("127.0.0.1")
                 || (!configured.isEmpty() && !configuredIsIpv6 && name.equals(configured));
+    }
+
+    /**
+     * The Host values {@link #isLoopbackHost(String, String)} accepts, as text for the
+     * 403 message: the three standard names, plus the configured bind host when it is
+     * another one.
+     */
+    static String loopbackHostsText(String configuredHost) {
+        String configured = bare(configuredHost);
+        if (configured.isEmpty() || configured.equals("localhost") || configured.equals("127.0.0.1")
+                || configured.equals("::1")) {
+            return "localhost, 127.0.0.1 or [::1]";
+        }
+        return "localhost, 127.0.0.1, [::1] or " + (configured.indexOf(':') >= 0 ? "[" + configured + "]" : configured);
+    }
+
+    /** The configured host in lower case, without the brackets of an IPv6 literal. */
+    private static String bare(String configuredHost) {
+        String configured = configuredHost == null ? "" : configuredHost.trim().toLowerCase(Locale.ROOT);
+        if (configured.startsWith("[") && configured.endsWith("]")) {
+            configured = configured.substring(1, configured.length() - 1);
+        }
+        return configured;
     }
 }

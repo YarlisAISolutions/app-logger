@@ -260,7 +260,8 @@ public final class WebServer implements AutoCloseable {
         }
         if (hostCheck && !Auth.isLoopbackHost(exchange.getRequestHeaders().getFirst("Host"),
                 config.server().host())) {
-            throw new HttpError(403, "forbidden", "Host header must be localhost, 127.0.0.1 or [::1]");
+            throw new HttpError(403, "forbidden",
+                    "Host header must be " + Auth.loopbackHostsText(config.server().host()));
         }
         if (!auth.required()) {
             // Behind a proxy every client looks local: anonymous access would be open to whoever reaches the proxy.

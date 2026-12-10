@@ -268,8 +268,12 @@ either way. With `true`, links to regular files are read.
 - Each scan body runs on a fresh daemon thread (`applogger-scan-worker-N`); the
   scheduler thread waits at most **30 s**. On timeout the worker is interrupted and
   abandoned and the source becomes `error`: `scan timed out after 30 s (blocked
-  reading <path>)`. While that worker is still alive no new worker is started for the
+  reading <path>)`. While that worker has not finished no new worker is started for the
   source; scans report `previous scan is still blocked (reading <path>)` until it ends.
+  "Finished" means the scan body has returned, not that the thread has exited, so a
+  scan that starts right behind another is never refused. If a worker thread cannot be
+  started at all, that one scan is `error`: `could not start the scan worker: <reason>`,
+  and the next scan tries again.
   Each source therefore holds at most one stuck thread.
 - `refresh` (HTTP `?refresh=true`) runs a scan synchronously under the per-source
   lock. If a scan of that source is already running, the caller waits up to 3 s for
@@ -377,7 +381,9 @@ Full snapshot = summary fields plus:
   the bind address is loopback, the `Host` header's hostname must be `localhost`,
   `127.0.0.1`, `[::1]` or the configured `[server] host` value itself (so a server
   bound to another loopback address such as `127.0.0.2` answers under that address)
-  — otherwise `403`. The comparison is textual; no name is ever resolved.
+  — otherwise `403` with `Host header must be localhost, 127.0.0.1 or [::1]` (the
+  message also names the configured value when it is another one). The comparison is
+  textual; no name is ever resolved.
 - Headers on every response App Logger generates: `X-Content-Type-Options: nosniff`,
   `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. Dashboard HTML adds
   `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'` — so the

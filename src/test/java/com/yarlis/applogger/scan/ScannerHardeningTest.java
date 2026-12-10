@@ -76,6 +76,41 @@ public class ScannerHardeningTest {
         }
     }
 
+    /**
+     * A worker thread that cannot be started ("unable to create native thread") fails that
+     * one scan with a clear error. It must not leave the source refusing every later scan
+     * as "still blocked", and must not throw at the caller.
+     */
+    @Test
+    public void workerThatCannotStartDoesNotWedgeTheSource() throws Exception {
+        Temp.file(dir, "app.log", "one\n");
+        AtomicBoolean failNext = new AtomicBoolean(true);
+        java.util.concurrent.ThreadFactory flaky = body -> {
+            if (failNext.getAndSet(false)) {
+                return new Thread(body, "never-starts") {
+                    @Override
+                    public void start() {
+                        throw new OutOfMemoryError("unable to create native thread");
+                    }
+                };
+            }
+            Thread worker = new Thread(body, "scan-worker");
+            worker.setDaemon(true);
+            return worker;
+        };
+        try (Scanner scanner = new Scanner(List.of(source("app", "app.log", Duration.ofHours(1), null)),
+                TailReader::read, Duration.ofSeconds(5), Duration.ofSeconds(2), flaky)) {
+            SourceSnapshot first = scanner.refresh("app");
+            Assert.eq(Status.ERROR, first.status());
+            Assert.eq("could not start the scan worker: unable to create native thread", first.error());
+            scanner.start();
+            Assert.isTrue(await(() -> scanner.snapshot("app").orElseThrow().status() != Status.PENDING, 5000),
+                    "scheduled scan ran");
+            SourceSnapshot next = scanner.snapshot("app").orElseThrow();
+            Assert.eq(Status.OK, next.status(), String.valueOf(next.error()));
+        }
+    }
+
     /** A reader that blocks, ignoring interrupts, like open() on a FIFO without a writer. */
     private static final class BlockingReader implements Scanner.FileReader {
         final CountDownLatch release = new CountDownLatch(1);

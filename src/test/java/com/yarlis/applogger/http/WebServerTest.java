@@ -62,6 +62,7 @@ public class WebServerTest {
                 socket.getOutputStream().flush();
                 String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
                 Assert.isTrue(response.startsWith("HTTP/1.1 403"), "foreign Host must be 403: " + response);
+                Assert.contains(response, "Host header must be localhost, 127.0.0.1, [::1] or 127.0.0.2");
             }
         }
     }
@@ -658,5 +659,12 @@ public class WebServerTest {
         Assert.isTrue(Auth.isLoopbackHost("[0:0:0:0:0:0:0:1]:80", "0:0:0:0:0:0:0:1"), "configured IPv6 literal");
         Assert.isFalse(Auth.isLoopbackHost("[::2]", "::1"), "another IPv6 address");
         Assert.isTrue(Auth.isLoopbackHost("devbox:8765", "DevBox"), "configured local name, case-insensitive");
+        // the 403 message names exactly what is accepted
+        Assert.eq("localhost, 127.0.0.1 or [::1]", Auth.loopbackHostsText(null));
+        Assert.eq("localhost, 127.0.0.1 or [::1]", Auth.loopbackHostsText("127.0.0.1"));
+        Assert.eq("localhost, 127.0.0.1 or [::1]", Auth.loopbackHostsText("LOCALHOST"));
+        Assert.eq("localhost, 127.0.0.1 or [::1]", Auth.loopbackHostsText("[::1]"));
+        Assert.eq("localhost, 127.0.0.1, [::1] or 127.0.0.2", Auth.loopbackHostsText("127.0.0.2"));
+        Assert.eq("localhost, 127.0.0.1, [::1] or [0:0:0:0:0:0:0:1]", Auth.loopbackHostsText("0:0:0:0:0:0:0:1"));
     }
 }
