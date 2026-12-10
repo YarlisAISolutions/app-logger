@@ -690,8 +690,11 @@ Both do the same steps, in this order, and stop at the first failure:
    appending two lines, a comment `# Added by the App Logger installer (…)` and
    `export PATH="<bin-dir>:$PATH"`, to the start-up file of the user's shell
    (`$SHELL`): `~/.zshrc` (`$ZDOTDIR` honoured) for zsh; for bash `~/.bashrc`, and
-   on macOS `~/.bash_profile`, or `~/.profile` when that exists and
-   `~/.bash_profile` does not; `~/.profile` for any other shell. For fish it writes
+   on macOS, where terminals start login shells, the file bash itself reads: the
+   first that exists of `~/.bash_profile`, `~/.bash_login` and `~/.profile`, or a
+   new `~/.bash_profile` when none exists (never a new `~/.bash_profile` next to an
+   existing `~/.bash_login`, which bash would then stop reading); `~/.profile` for
+   any other shell. For fish it writes
    `~/.config/fish/conf.d/applogger.fish` (`$XDG_CONFIG_HOME` honoured) with the
    fish syntax. A `<bin-dir>` below the home directory is written as `$HOME/…`. The
    line is added once: a file that already has it is left as it is. `PATH` is the
@@ -701,7 +704,8 @@ Both do the same steps, in this order, and stop at the first failure:
    `off` mean "do update"); `<bin-dir>` is already on `PATH`; it runs as root under
    `sudo` (`SUDO_USER` set: the home directory may be another user's); the directory
    name has a character outside `A-Z a-z 0-9 _ . / space + @ % , = -` (only plain
-   text is ever written into a shell file); or the file cannot be written. A script
+   text is ever written into a shell file); or the file cannot be written. The
+   printed line is for the same file the installer would have changed. A script
    cannot change the environment of the terminal that started it, so the installer
    also prints the command for the current terminal, and uses the full path in the
    next steps it prints.

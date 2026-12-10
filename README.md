@@ -108,7 +108,7 @@ What the installer does, and does not do:
   | OS | What it changes | When `applogger` works |
   |---|---|---|
   | Windows | Adds `…\AppLogger\bin` to your **user** `PATH` (registry), once, keeping what is there. | In the same PowerShell window right away, and in every new window. |
-  | macOS | If `~/.local/bin` is not on the `PATH`: adds one `export PATH=…` line to `~/.zshrc` (zsh), `~/.bash_profile` (bash) or `~/.profile`. | In every new terminal. |
+  | macOS | If `~/.local/bin` is not on the `PATH`: adds one `export PATH=…` line to `~/.zshrc` (zsh), or for bash to the login file bash reads (`~/.bash_profile`, else `~/.bash_login`, else `~/.profile`). | In every new terminal. |
   | Linux | The same, in `~/.bashrc` (bash), `~/.zshrc` (zsh) or `~/.profile`; for fish, `~/.config/fish/conf.d/applogger.fish`. Many distributions already have `~/.local/bin` on the `PATH`, and then nothing is changed. | In every new terminal, or at once when it was already on the `PATH`. |
 
   On macOS and Linux a script cannot change the terminal it was started from, so for that one window the installer prints the line to run (`export PATH="$HOME/.local/bin:$PATH"`), and every command it suggests uses the full path, so it works immediately either way. The line is added once, never twice. Use `--no-path-update` (Windows: `-NoPathUpdate`) to leave your `PATH` alone; it is also left alone under `sudo`, where the home directory can be someone else's.

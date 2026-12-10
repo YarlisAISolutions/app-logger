@@ -160,20 +160,41 @@ installed "$WORK/home/.local/share/applogger" "$WORK/home/.local/bin"
 log "ok: default directories under HOME"
 
 # ---------------------------------------------------------------- PATH: one line in the shell's start-up file
-# path_case <shell> <start-up file, relative to HOME>: the file exists already, with a line
-# of the user's own
+# path_case <shell> <start-up file the line must go to> [files that exist beforehand...]
+# The paths are relative to HOME. Without a third argument the start-up file itself exists
+# beforehand; '-' means that none does.
 path_case() {
-    local shell=$1 file=$2 home found
-    home="$WORK/path home $(basename "$1") $STEP"
-    mkdir -p "$home/$(dirname "$file")"
-    echo "# my own line" >"$home/$file"
+    local shell=$1 file=$2 home found existing expected
+    shift 2
+    home="$WORK/path home $(basename "$shell") $STEP"
+    mkdir -p "$home"
+    if [ $# -eq 0 ]; then
+        set -- "$file"
+    fi
+    expected=$#
+    for existing in "$@"; do
+        if [ "$existing" = - ]; then
+            expected=1
+        else
+            echo "# my own line" >"$home/$existing"
+        fi
+    done
     STEP=$((STEP + 1))
     HOME="$home" SHELL="$shell" APPLOGGER_NO_PATH_UPDATE=0 sh "$INSTALLER" --base-url "$REL" \
         >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: install with SHELL=$shell"
     expect_output "Added $home/.local/bin to your PATH in $home/$file"
     expect_output "New terminals can run 'applogger'"
     installed "$home/.local/share/applogger" "$home/.local/bin"
-    [ "$(head -n 1 "$home/$file")" = "# my own line" ] || fail "step $STEP: $file lost its own content"
+    for existing in "$@"; do
+        if [ "$existing" != - ]; then
+            [ "$(head -n 1 "$home/$existing")" = "# my own line" ] || fail "step $STEP: $existing lost its own content"
+            if [ "$existing" != "$file" ] && grep -q 'App Logger installer' "$home/$existing"; then
+                fail "step $STEP: the PATH line went to $existing instead of $file"
+            fi
+        fi
+    done
+    found=$(find "$home" -maxdepth 1 -type f -name '.*' | wc -l | tr -d ' ')
+    [ "$found" -eq "$expected" ] || fail "step $STEP: $found start-up files in $home, expected $expected"
     # a second run does not add the line again
     STEP=$((STEP + 1))
     HOME="$home" SHELL="$shell" APPLOGGER_NO_PATH_UPDATE=0 sh "$INSTALLER" --base-url "$REL" \
@@ -187,10 +208,17 @@ path_case() {
 }
 path_case /bin/zsh .zshrc
 if [ "$(uname -s)" = Darwin ]; then
-    path_case /bin/bash .bash_profile            # macOS terminals start login shells
-    path_case /bin/bash .profile                 # ... and read ~/.profile when there is no ~/.bash_profile
+    # macOS terminals start login shells: bash reads the first that exists of
+    # ~/.bash_profile, ~/.bash_login and ~/.profile, so that is where the line must go
+    path_case /bin/bash .bash_profile
+    path_case /bin/bash .bash_profile .bash_profile .bash_login .profile
+    path_case /bin/bash .bash_login .bash_login .profile
+    path_case /bin/bash .bash_login
+    path_case /bin/bash .profile
+    path_case /bin/bash .bash_profile -          # none exists: ~/.bash_profile is created
 else
     path_case /usr/bin/bash .bashrc
+    path_case /usr/bin/bash .bashrc -
 fi
 path_case /bin/dash .profile
 
@@ -221,6 +249,15 @@ no_path_edit() {
 }
 no_path_edit "$WORK/path home optout" "APPLOGGER_NO_PATH_UPDATE=1" APPLOGGER_NO_PATH_UPDATE=1
 expect_output "is not on your PATH"
+# the line to add by hand is for the file the installer would have changed
+expect_output "add this line to $WORK/path home optout/.zshrc"
+no_path_edit "$WORK/path home zdotdir" "APPLOGGER_NO_PATH_UPDATE=1" APPLOGGER_NO_PATH_UPDATE=1 \
+    ZDOTDIR="$WORK/path home zdotdir/zsh config"
+expect_output "add this line to $WORK/path home zdotdir/zsh config/.zshrc"
+no_path_edit "$WORK/path home fish optout" "APPLOGGER_NO_PATH_UPDATE=1" APPLOGGER_NO_PATH_UPDATE=1 \
+    SHELL=/usr/bin/fish XDG_CONFIG_HOME="$WORK/path home fish optout/xdg"
+expect_output "add this line to $WORK/path home fish optout/xdg/fish/conf.d/applogger.fish"
+expect_output "set -gx PATH"
 no_path_edit "$WORK/path home on path" "the directory is on the PATH" APPLOGGER_NO_PATH_UPDATE=0 \
     PATH="$WORK/path home on path/.local/bin:$PATH"
 if grep -q "your PATH" "$WORK/last-output.txt"; then fail "step $STEP: a PATH hint although the directory is on the PATH"; fi

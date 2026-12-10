@@ -98,18 +98,41 @@ APPLOGGER_BIN_DIR, APPLOGGER_BASE_URL and APPLOGGER_NO_PATH_UPDATE=1.
 EOF
 }
 
-# update_path: make new terminals find the command by adding $bin_dir to the PATH in the
-# start-up file of the user's shell. Sets path_file to the file that now has the line
-# (and path_added=1 when this run wrote it); returns 1 when nothing was or could be done,
-# and then the caller prints the line for the user to add.
+# startup_file: set path_file to the file a new terminal of the user's shell reads.
 #
 #   zsh   ~/.zshrc (or $ZDOTDIR/.zshrc)
-#   bash  ~/.bashrc; on macOS, where terminals start login shells, ~/.bash_profile
-#         (or ~/.profile when that is the one that exists)
-#   fish  ~/.config/fish/conf.d/applogger.fish
+#   bash  ~/.bashrc. On macOS, where terminals start login shells, the file bash itself
+#         would read: the first that exists of ~/.bash_profile, ~/.bash_login and
+#         ~/.profile, and ~/.bash_profile when there is none. Creating ~/.bash_profile
+#         next to an existing ~/.bash_login would make bash stop reading the latter.
+#   fish  ~/.config/fish/conf.d/applogger.fish (or under $XDG_CONFIG_HOME)
 #   other ~/.profile
+startup_file() {
+    case ${SHELL:-} in
+        */fish) path_file="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/applogger.fish" ;;
+        */zsh) path_file="${ZDOTDIR:-$HOME}/.zshrc" ;;
+        */bash)
+            if [ "$os" != macos ]; then
+                path_file="$HOME/.bashrc"
+            elif [ -f "$HOME/.bash_profile" ]; then
+                path_file="$HOME/.bash_profile"
+            elif [ -f "$HOME/.bash_login" ]; then
+                path_file="$HOME/.bash_login"
+            elif [ -f "$HOME/.profile" ]; then
+                path_file="$HOME/.profile"
+            else
+                path_file="$HOME/.bash_profile"
+            fi ;;
+        *) path_file="$HOME/.profile" ;;
+    esac
+}
+
+# update_path: make new terminals find the command by adding $bin_dir to the PATH in the
+# start-up file of the user's shell (see startup_file). Sets path_added=1 when this run
+# wrote the line; returns 1 when nothing was or could be done, and then the caller prints
+# the line for the user to add to that same file.
 update_path() {
-    path_file=""
+    startup_file
     path_added=0
     # Only plain characters are ever written into a shell file.
     case $bin_dir in
@@ -126,7 +149,6 @@ update_path() {
     esac
     case ${SHELL:-} in
         */fish)
-            path_file="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/applogger.fish"
             if [ -f "$path_file" ] && grep -Fq "\"$shown\"" "$path_file"; then
                 return 0
             fi
@@ -134,21 +156,9 @@ update_path() {
             {
                 printf '# Added by the App Logger installer (https://github.com/%s)\n' "$REPO"
                 printf 'if not contains "%s" $PATH\n    set -gx PATH "%s" $PATH\nend\n' "$shown" "$shown"
-            } >"$path_file" 2>/dev/null || return 1
+            } 2>/dev/null >"$path_file" || return 1
             path_added=1
             return 0 ;;
-        */zsh) path_file="${ZDOTDIR:-$HOME}/.zshrc" ;;
-        */bash)
-            if [ "$os" = macos ]; then
-                if [ -f "$HOME/.bash_profile" ] || [ ! -f "$HOME/.profile" ]; then
-                    path_file="$HOME/.bash_profile"
-                else
-                    path_file="$HOME/.profile"
-                fi
-            else
-                path_file="$HOME/.bashrc"
-            fi ;;
-        *) path_file="$HOME/.profile" ;;
     esac
     line="export PATH=\"$shown:\$PATH\""
     if [ -f "$path_file" ] && grep -Fq "$line" "$path_file"; then
@@ -157,7 +167,7 @@ update_path() {
     {
         printf '\n# Added by the App Logger installer (https://github.com/%s)\n' "$REPO"
         printf '%s\n' "$line"
-    } >>"$path_file" 2>/dev/null || return 1
+    } 2>/dev/null >>"$path_file" || return 1
     path_added=1
     return 0
 }
@@ -562,13 +572,9 @@ $(cat "$tmp/version-error.txt")"
             say ""
             say "    $now"
         else
-            case ${SHELL:-} in
-                */zsh) profile="$HOME/.zshrc" ;;
-                */bash) profile="$HOME/.bashrc" ;;
-                */fish) profile="$HOME/.config/fish/config.fish" ;;
-                *) profile="$HOME/.profile" ;;
-            esac
-            say "  $bin_dir is not on your PATH. To type just 'applogger', add this line to $profile"
+            # the same file the installer would have changed
+            startup_file
+            say "  $bin_dir is not on your PATH. To type just 'applogger', add this line to $path_file"
             say "  and open a new terminal:"
             say ""
             say "    $now"
