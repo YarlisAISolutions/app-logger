@@ -135,7 +135,8 @@ fi
 if [ "$OS" = Linux ] && [ "$SCOPE" = user ]; then
     log "enabling lingering for $USER so the user service manager runs without a login session"
     sudo loginctl enable-linger "$USER"
-    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    export XDG_RUNTIME_DIR
     export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
     for _ in $(seq 1 30); do
         [ -S "$XDG_RUNTIME_DIR/bus" ] && systemctl --user show-environment >/dev/null 2>&1 && break

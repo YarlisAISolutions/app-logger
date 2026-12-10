@@ -1,0 +1,292 @@
+#!/usr/bin/env bash
+# End-to-end test of install.sh (Linux, macOS) against a release built here.
+#
+#   ci/e2e-install.sh <dist-dir>     e.g. ci/e2e-install.sh out/dist/applogger-0.1.0-linux-x64
+#
+# Builds a copy of the GitHub release layout from the archive next to <dist-dir>
+# (latest/download/SHA256SUMS and download/v<version>/...) and installs from it:
+# from a local directory, over HTTP with curl and with wget (served by the JDK's
+# jwebserver), piped through 'sh' like the documented one-liner, and offline from
+# an archive. Also checks an upgrade, a pinned version, and that a damaged
+# download, a missing release or a foreign directory change nothing.
+#
+# Every install goes into a temporary directory whose path contains a space.
+# Needs bash 3.2+ (macOS). The HTTP part is skipped when jwebserver is missing.
+set -euo pipefail
+
+if [ $# -ne 1 ] || [ ! -d "$1" ]; then
+    echo "usage: $0 <dist-dir>" >&2
+    exit 2
+fi
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+INSTALLER="$ROOT/install.sh"
+DIST=$(cd "$1" && pwd)
+NAME=$(basename "$DIST")
+ARCHIVE="$DIST.tar.gz"
+# applogger-<version>-<os>-<arch>; the version itself may contain '-'.
+VERSION=$(printf '%s\n' "$NAME" | sed -E 's/^applogger-(.*)-[^-]+-[^-]+$/\1/')
+PORT=${INSTALL_E2E_PORT:-18791}
+
+[ -f "$ARCHIVE" ] || { echo "archive not found: $ARCHIVE" >&2; exit 2; }
+[ -f "$INSTALLER" ] || { echo "installer not found: $INSTALLER" >&2; exit 2; }
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/applogger install e2e.XXXXXX")
+SERVER_PID=""
+STEP=0
+
+log() { printf '[install-e2e] %s\n' "$*"; }
+
+cleanup() {
+    if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+        kill "$SERVER_PID" 2>/dev/null || true
+    fi
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+fail() {
+    printf '[install-e2e] FAILED: %s\n' "$*" >&2
+    if [ -f "$WORK/last-output.txt" ]; then
+        echo "---- output of the last installer run ----" >&2
+        cat "$WORK/last-output.txt" >&2
+    fi
+    exit 1
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{ print $1 }'
+    else
+        shasum -a 256 "$1" | awk '{ print $1 }'
+    fi
+}
+
+# install <expected-exit> <args...>: runs the installer with a HOME of its own.
+# Output goes to $WORK/last-output.txt.
+install() {
+    local expected=$1 code=0
+    shift
+    STEP=$((STEP + 1))
+    HOME="$WORK/home" "${SHELL_UNDER_TEST:-sh}" "$INSTALLER" "$@" >"$WORK/last-output.txt" 2>&1 || code=$?
+    if [ "$code" -ne "$expected" ]; then
+        fail "step $STEP: expected exit $expected, got $code: install.sh $*"
+    fi
+}
+
+expect_output() {
+    grep -Fq -- "$1" "$WORK/last-output.txt" || fail "step $STEP: output does not contain: $1"
+}
+
+# installed <dir> <bin-dir>: the command link runs the bundled runtime and reports the version.
+installed() {
+    local out
+    [ -f "$1/lib/applogger.jar" ] || fail "step $STEP: no $1/lib/applogger.jar"
+    [ -x "$1/runtime/bin/java" ] || fail "step $STEP: no bundled runtime in $1"
+    [ -h "$2/applogger" ] || fail "step $STEP: $2/applogger is not a link"
+    out=$(env -i HOME="$WORK/home" PATH=/usr/bin:/bin "$2/applogger" version) \
+        || fail "step $STEP: $2/applogger version failed"
+    case $out in
+        "App Logger $VERSION"*) ;;
+        *) fail "step $STEP: unexpected version output: $out" ;;
+    esac
+    # nothing is left behind next to the install directory
+    local left
+    for left in "$(dirname "$1")"/.applogger-install*; do
+        [ ! -e "$left" ] || fail "step $STEP: a staging directory was left behind: $left"
+    done
+}
+
+mkdir -p "$WORK/home"
+log "release $VERSION from $ARCHIVE"
+
+# ---------------------------------------------------------------- a release, as GitHub lays it out
+REL="$WORK/release mirror"
+mkdir -p "$REL/download/v$VERSION" "$REL/latest/download"
+cp "$ARCHIVE" "$REL/download/v$VERSION/"
+SUM=$(sha256_of "$ARCHIVE")
+{
+    # other platforms and the JAR are listed too, as in a real release
+    echo "0000000000000000000000000000000000000000000000000000000000000000  applogger-$VERSION-plan9-x64.tar.gz"
+    echo "1111111111111111111111111111111111111111111111111111111111111111  applogger-$VERSION.jar"
+    echo "$SUM  $NAME.tar.gz"
+    echo "2222222222222222222222222222222222222222222222222222222222222222  applogger-$VERSION-windows-x64.zip"
+} >"$REL/download/v$VERSION/SHA256SUMS"
+cp "$REL/download/v$VERSION/SHA256SUMS" "$REL/latest/download/SHA256SUMS"
+
+# ---------------------------------------------------------------- 1. latest, from a local mirror
+A="$WORK/install a/App Logger"
+A_BIN="$WORK/install a/bin"
+install 0 --base-url "$REL" --dir "$A" --bin-dir "$A_BIN"
+installed "$A" "$A_BIN"
+expect_output "App Logger $VERSION is installed."
+expect_output "Checksum verified (SHA-256)."
+expect_output "is not on your PATH"
+expect_output "$A_BIN/applogger setup"
+log "ok: fresh install of the latest release, checksum verified"
+
+# ---------------------------------------------------------------- 2. upgrade keeps a config kept in the install directory
+mkdir -p "$A/conf"
+printf '[source:kept]\npath = /var/log/kept.log\n' >"$A/conf/applogger.conf"
+touch "$A/lib/left-over-from-the-old-version"
+install 0 --base-url "$REL" --dir "$A" --bin-dir "$A_BIN" --version "$VERSION"
+installed "$A" "$A_BIN"
+expect_output "replaced the previous version"
+expect_output "service restart"
+grep -q 'kept.log' "$A/conf/applogger.conf" || fail "the configuration in conf/ was lost by the upgrade"
+[ ! -e "$A/lib/left-over-from-the-old-version" ] || fail "files of the old version survived the upgrade"
+log "ok: upgrade to a pinned version replaces the files and keeps conf/applogger.conf"
+
+# ---------------------------------------------------------------- 3. the settings as environment variables, 'v' prefix, on PATH
+B="$WORK/install b/applogger"
+STEP=$((STEP + 1))
+HOME="$WORK/home" PATH="$WORK/install b/bin:$PATH" APPLOGGER_BASE_URL="file://$REL" APPLOGGER_VERSION="v$VERSION" \
+    APPLOGGER_INSTALL_DIR="$B" APPLOGGER_BIN_DIR="$WORK/install b/bin" \
+    sh "$INSTALLER" --quiet >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: install from environment variables"
+installed "$B" "$WORK/install b/bin"
+[ ! -s "$WORK/last-output.txt" ] || fail "step $STEP: --quiet printed something"
+log "ok: environment variables, file:// mirror, --quiet"
+
+# ---------------------------------------------------------------- 4. default locations under HOME
+install 0 --base-url "$REL"
+installed "$WORK/home/.local/share/applogger" "$WORK/home/.local/bin"
+log "ok: default directories under HOME"
+
+# ---------------------------------------------------------------- 5. piped through sh, like the documented one-liner
+C="$WORK/install c/applogger"
+STEP=$((STEP + 1))
+# shellcheck disable=SC2002  # the pipe is the point: this is 'curl ... | sh'
+cat "$INSTALLER" | HOME="$WORK/home" sh -s -- --base-url "$REL" --dir "$C" --bin-dir "$WORK/install c/bin" \
+    >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: piped install"
+installed "$C" "$WORK/install c/bin"
+log "ok: installer piped into sh"
+
+# --setup hands over to the wizard on a terminal; without one it must say so and still succeed
+if (exec </dev/tty) 2>/dev/null; then
+    log "skipped: --setup without a terminal (this session has one)"
+else
+    install 0 --base-url "$REL" --dir "$C" --bin-dir "$WORK/install c/bin" --setup
+    expect_output "--setup needs a terminal"
+    installed "$C" "$WORK/install c/bin"
+    log "ok: --setup without a terminal"
+fi
+
+# ---------------------------------------------------------------- 6. things that must change nothing
+install 1 --base-url "$REL" --dir "$A" --bin-dir "$A_BIN" --version 9.9.9
+expect_output "could not download"
+installed "$A" "$A_BIN"
+
+install 1 --base-url "$REL" --dir "$A" --bin-dir "$A_BIN" --version "1.0;rm -rf /"
+expect_output "is not a version"
+
+BAD="$WORK/tampered mirror"
+cp -R "$REL" "$BAD"
+printf 'tampered' >>"$BAD/download/v$VERSION/$NAME.tar.gz"
+install 1 --base-url "$BAD" --dir "$A" --bin-dir "$A_BIN"
+expect_output "checksum mismatch"
+installed "$A" "$A_BIN"
+install 1 --base-url "$BAD" --dir "$WORK/never/applogger" --bin-dir "$WORK/never/bin"
+[ ! -e "$WORK/never/applogger" ] || fail "a damaged download was installed"
+[ ! -e "$WORK/never/bin/applogger" ] || fail "a command link was made for a damaged download"
+
+# a SHA256SUMS that tries to name a path instead of a release file
+EVIL="$WORK/evil mirror"
+mkdir -p "$EVIL/latest/download"
+SUFFIX=${NAME#applogger-"$VERSION"}
+echo "$SUM  applogger-../../../../tmp/x$SUFFIX.tar.gz" >"$EVIL/latest/download/SHA256SUMS"
+install 1 --base-url "$EVIL" --dir "$WORK/never/applogger" --bin-dir "$WORK/never/bin"
+expect_output "names an unexpected file"
+
+mkdir -p "$WORK/foreign/dir"
+echo "mine" >"$WORK/foreign/dir/notes.txt"
+install 1 --base-url "$REL" --dir "$WORK/foreign/dir" --bin-dir "$WORK/foreign/bin"
+expect_output "is not an App Logger installation"
+[ "$(cat "$WORK/foreign/dir/notes.txt")" = mine ] || fail "a foreign directory was touched"
+
+install 1 --base-url "$REL" --dir "$WORK/home"
+expect_output "refusing to install into"
+install 1 --frobnicate
+expect_output "unknown option"
+install 0 --help
+expect_output "Usage: install.sh"
+
+# a command that is already there and is not our link is left alone
+mkdir -p "$WORK/taken/bin"
+echo "#!/bin/sh" >"$WORK/taken/bin/applogger"
+install 0 --base-url "$REL" --dir "$WORK/taken/applogger" --bin-dir "$WORK/taken/bin"
+expect_output "left as it is"
+[ ! -h "$WORK/taken/bin/applogger" ] || fail "an existing command file was replaced by a link"
+log "ok: missing release, bad version, damaged download, hostile SHA256SUMS, foreign directory: nothing changed"
+
+# ---------------------------------------------------------------- 7. offline, from an archive
+D="$WORK/install d/applogger"
+cp "$ARCHIVE" "$WORK/offline.tar.gz"
+install 0 --archive "$WORK/offline.tar.gz" --dir "$D" --bin-dir "$WORK/install d/bin"
+installed "$D" "$WORK/install d/bin"
+expect_output "installing it unverified"
+echo "$SUM  offline.tar.gz" >"$WORK/offline.tar.gz.sha256"
+install 0 --archive "$WORK/offline.tar.gz" --dir "$D" --bin-dir "$WORK/install d/bin"
+expect_output "Checksum verified against offline.tar.gz.sha256"
+echo "3333333333333333333333333333333333333333333333333333333333333333  offline.tar.gz" >"$WORK/offline.tar.gz.sha256"
+install 1 --archive "$WORK/offline.tar.gz" --dir "$D" --bin-dir "$WORK/install d/bin"
+expect_output "checksum mismatch"
+installed "$D" "$WORK/install d/bin"
+log "ok: offline install from an archive, with and without its .sha256"
+
+# ---------------------------------------------------------------- 8. other shells
+for shell in dash bash zsh; do
+    if command -v "$shell" >/dev/null 2>&1; then
+        SHELL_UNDER_TEST=$shell install 0 --base-url "$REL" --dir "$WORK/shell $shell/applogger" \
+            --bin-dir "$WORK/shell $shell/bin"
+        installed "$WORK/shell $shell/applogger" "$WORK/shell $shell/bin"
+        log "ok: runs under $shell"
+    fi
+done
+
+# ---------------------------------------------------------------- 9. over HTTP, as from GitHub
+JWEBSERVER=""
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/jwebserver" ]; then
+    JWEBSERVER="$JAVA_HOME/bin/jwebserver"
+elif command -v jwebserver >/dev/null 2>&1; then
+    JWEBSERVER=$(command -v jwebserver)
+fi
+if [ -z "$JWEBSERVER" ]; then
+    log "skipped: HTTP download (no jwebserver in this JDK)"
+else
+    "$JWEBSERVER" -b 127.0.0.1 -p "$PORT" -d "$REL" >"$WORK/server.txt" 2>&1 &
+    SERVER_PID=$!
+    i=0
+    until curl -fsS -o /dev/null "http://127.0.0.1:$PORT/latest/download/SHA256SUMS" 2>/dev/null; do
+        i=$((i + 1))
+        if [ "$i" -gt 50 ] || ! kill -0 "$SERVER_PID" 2>/dev/null; then
+            cat "$WORK/server.txt" >&2
+            fail "the local release server did not start on port $PORT"
+        fi
+        sleep 0.2
+    done
+    for tool in curl wget; do
+        if command -v "$tool" >/dev/null 2>&1; then
+            E="$WORK/http $tool/applogger"
+            STEP=$((STEP + 1))
+            HOME="$WORK/home" APPLOGGER_DOWNLOADER=$tool sh "$INSTALLER" --base-url "http://127.0.0.1:$PORT" \
+                --dir "$E" --bin-dir "$WORK/http $tool/bin" >"$WORK/last-output.txt" 2>&1 \
+                || fail "step $STEP: HTTP install with $tool"
+            installed "$E" "$WORK/http $tool/bin"
+            expect_output "is not HTTPS"
+            STEP=$((STEP + 1))
+            HOME="$WORK/home" APPLOGGER_DOWNLOADER=$tool sh "$INSTALLER" --base-url "http://127.0.0.1:$PORT" \
+                --dir "$E" --bin-dir "$WORK/http $tool/bin" --version 9.9.9 >"$WORK/last-output.txt" 2>&1 \
+                && fail "step $STEP: a release that does not exist was installed with $tool"
+            expect_output "could not download"
+            log "ok: HTTP download with $tool, and a 404 is an error"
+        fi
+    done
+fi
+
+# ---------------------------------------------------------------- 10. the installed command can install the agent skill
+env -i HOME="$WORK/home" PATH=/usr/bin:/bin "$A_BIN/applogger" skill install --dir "$WORK/skills" >/dev/null \
+    || fail "applogger skill install failed"
+grep -q '^name: app-logger$' "$WORK/skills/app-logger/SKILL.md" || fail "the agent skill was not written"
+log "ok: applogger skill install"
+
+log "PASSED"
