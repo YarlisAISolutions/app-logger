@@ -300,7 +300,8 @@ How a glob is evaluated:
 5. Only regular files match.
 6. `match = newest` keeps the match with the latest modification time (ties: the
    lexicographically greatest path). `match = all` keeps the `max-files` newest
-   matches, newest first.
+   matches, newest first. A match whose modification time cannot be read (for example
+   permission denied) ranks oldest; it never hides the readable matches.
 
 Examples, with these files:
 

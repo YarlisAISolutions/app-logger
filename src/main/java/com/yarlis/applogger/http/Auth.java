@@ -62,9 +62,24 @@ final class Auth {
      * {@code localhost}, {@code 127.0.0.1} or {@code [::1]}, with or without a port.
      */
     static boolean isLoopbackHost(String hostHeader) {
+        return isLoopbackHost(hostHeader, null);
+    }
+
+    /**
+     * Like {@link #isLoopbackHost(String)}, and also accepts the configured bind host
+     * itself. The bind guard treats every loopback address as local, so a server bound
+     * to, say, {@code 127.0.0.2} must accept {@code Host: 127.0.0.2}; other names stay
+     * refused, which keeps the DNS-rebinding defence intact.
+     */
+    static boolean isLoopbackHost(String hostHeader, String configuredHost) {
         if (hostHeader == null) {
             return false;
         }
+        String configured = configuredHost == null ? "" : configuredHost.trim().toLowerCase(Locale.ROOT);
+        if (configured.startsWith("[") && configured.endsWith("]")) {
+            configured = configured.substring(1, configured.length() - 1);
+        }
+        boolean configuredIsIpv6 = configured.indexOf(':') >= 0;
         String host = hostHeader.trim().toLowerCase(Locale.ROOT);
         if (host.startsWith("[")) {
             int close = host.indexOf(']');
@@ -75,7 +90,8 @@ final class Auth {
             if (!rest.isEmpty() && !rest.matches(":\\d{1,5}")) {
                 return false;
             }
-            return host.substring(0, close + 1).equals("[::1]");
+            String inner = host.substring(1, close);
+            return inner.equals("::1") || (configuredIsIpv6 && inner.equals(configured));
         }
         int colon = host.indexOf(':');
         String name = host;
@@ -85,6 +101,7 @@ final class Auth {
             }
             name = host.substring(0, colon);
         }
-        return name.equals("localhost") || name.equals("127.0.0.1");
+        return name.equals("localhost") || name.equals("127.0.0.1")
+                || (!configured.isEmpty() && !configuredIsIpv6 && name.equals(configured));
     }
 }

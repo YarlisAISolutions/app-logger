@@ -635,7 +635,7 @@ Status codes:
 | 200 | | Success. A source with status `missing` or `error` still answers 200 on the JSON route. |
 | 400 | `bad_request` | Invalid parameter, repeated parameter, or a path containing `..`, `\`, `%2e`, `%2f`, `%5c` or NUL |
 | 401 | `unauthorized` | Token missing or wrong (with `WWW-Authenticate: Bearer realm="App Logger"`) |
-| 403 | `forbidden` | No token configured and either the `Host` header is not `localhost`, `127.0.0.1` or `[::1]` (loopback only), or the request carries a proxy header (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`) |
+| 403 | `forbidden` | No token configured and either the `Host` header is not `localhost`, `127.0.0.1`, `[::1]` or the configured loopback `host` (loopback only), or the request carries a proxy header (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`) |
 | 404 | `not_found` | Unknown route or source |
 | 405 | `method_not_allowed` | Any method other than `GET`/`HEAD` (with an `Allow` header) |
 | 500 | `internal_error` | Unexpected server failure |
@@ -822,7 +822,7 @@ App Logger serves the contents of log files. Logs often contain secrets, tokens,
 | Listens on `127.0.0.1` only | Nothing on the network can connect until you decide otherwise. |
 | Bind guard | A non-loopback `host` without a `token` refuses to start, unless `allow-anonymous = true` (which logs a warning). In ad-hoc mode a non-loopback `--host` always needs a token. |
 | Token | When set, every API route except `/api/v1/health` needs it in a header. 8–256 printable ASCII characters. Compared in constant time. Never accepted in the URL, never logged. |
-| `Host` header check | On loopback without a token, requests whose `Host` is not `localhost`, `127.0.0.1` or `[::1]` get 403. This blocks DNS-rebinding attacks from web pages in a local browser. |
+| `Host` header check | On loopback without a token, requests whose `Host` is not `localhost`, `127.0.0.1`, `[::1]` or the configured loopback `host` itself get 403. This blocks DNS-rebinding attacks from web pages in a local browser. |
 | Proxy guard | Without a token, requests that carry `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host` or `X-Real-IP` get 403: behind a proxy every client would look local. |
 | CORS only with a token | `cors-origin` without a `token` is a configuration error. |
 | No symlink following | A log file that is a symbolic link is not read unless `follow-symlinks = true` for that source. |

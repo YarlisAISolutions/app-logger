@@ -156,7 +156,8 @@ Concurrency rules:
   to the base, `/`-separated, is matched against the regex; case-insensitively on
   Windows.
 - Matches are sorted by modification time, newest first (ties: greatest path first),
-  and cut to 1 (`newest`) or `max-files` (`all`).
+  and cut to 1 (`newest`) or `max-files` (`all`). A match whose modification time
+  cannot be read ranks oldest instead of failing the whole source.
 
 Because resolution happens on every scan and nothing is remembered, rotation and
 newly created files need no special handling.
@@ -292,7 +293,8 @@ and its own router. For every request, in this order:
 2. **Path check**: the raw path must start with `/` and must not contain `..`, `\`,
    `%2e`, `%2f`, `%5c`, `%00` or NUL (case-insensitive) → otherwise `400 Invalid path`.
 3. **Host check** (only when bound to loopback without a token): `Host` must be
-   `localhost`, `127.0.0.1` or `[::1]` with an optional port → otherwise `403`.
+   `localhost`, `127.0.0.1`, `[::1]` or the configured `[server] host` value, with an
+   optional port → otherwise `403`. The comparison is textual; nothing is resolved.
 4. **Proxy guard** (only without a token): a `Forwarded`, `X-Forwarded-For`,
    `X-Forwarded-Host` or `X-Real-IP` header → `403` ("anonymous access is only for
    direct local clients; …").

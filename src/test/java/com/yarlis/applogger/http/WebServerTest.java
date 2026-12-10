@@ -38,6 +38,34 @@ public class WebServerTest {
         return TestServer.start(dir, text, loader);
     }
 
+    /** A server bound to another loopback address must accept requests that name that address. */
+    @Test
+    public void boundToAnotherLoopbackAddressAcceptsItsOwnHostHeader() throws Exception {
+        try (java.net.ServerSocket probe = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.2"))) {
+            probe.getLocalPort();
+        } catch (java.io.IOException e) {
+            com.yarlis.applogger.testkit.Assume.skip("127.0.0.2 is not configured on this machine: " + e);
+        }
+        Temp.file(dir, "app.log", "one\n");
+        try (TestServer s = start("host = 127.0.0.2", "[source:app]\npath = app.log\ninterval = 1h\n")) {
+            int port = s.app.port();
+            java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
+            java.net.http.HttpRequest own = java.net.http.HttpRequest.newBuilder(
+                    java.net.URI.create("http://127.0.0.2:" + port + "/api/v1/health")).build();
+            Assert.eq(200, client.send(own, HttpResponse.BodyHandlers.ofString()).statusCode(),
+                    "Host: 127.0.0.2 on a server bound to 127.0.0.2");
+            // A foreign name is still refused (DNS-rebinding defence).
+            try (java.net.Socket socket = new java.net.Socket("127.0.0.2", port)) {
+                socket.setSoTimeout(5000);
+                socket.getOutputStream().write(("GET /api/v1/health HTTP/1.1\r\nHost: evil.example:" + port
+                        + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+                socket.getOutputStream().flush();
+                String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                Assert.isTrue(response.startsWith("HTTP/1.1 403"), "foreign Host must be 403: " + response);
+            }
+        }
+    }
+
     private TestServer startDefault() throws Exception {
         Temp.file(dir, "app.log", "alpha one\nBeta two\ngamma three\nERROR four\ndelta five\n");
         return start("", "[source:app]\nlabel = My App\npath = app.log\nlines = 4\ninterval = 1h\n"
@@ -621,5 +649,14 @@ public class WebServerTest {
         Assert.isFalse(Auth.isLoopbackHost("[::1]x"), "junk after bracket");
         Assert.isFalse(Auth.isLoopbackHost("localhost:"), "empty port");
         Assert.isFalse(Auth.isLoopbackHost("127.0.0.2"), "other loopback address names are not accepted");
+        // ... unless that address is the one the server was told to bind to
+        Assert.isTrue(Auth.isLoopbackHost("127.0.0.2:8765", "127.0.0.2"), "the configured loopback address");
+        Assert.isTrue(Auth.isLoopbackHost("127.0.0.1", "127.0.0.2"), "127.0.0.1 stays accepted");
+        Assert.isFalse(Auth.isLoopbackHost("127.0.0.3", "127.0.0.2"), "a different loopback address");
+        Assert.isFalse(Auth.isLoopbackHost("evil.com", "127.0.0.2"), "foreign names stay refused");
+        Assert.isFalse(Auth.isLoopbackHost("127.0.0.2.evil.com", "127.0.0.2"), "suffix trick");
+        Assert.isTrue(Auth.isLoopbackHost("[0:0:0:0:0:0:0:1]:80", "0:0:0:0:0:0:0:1"), "configured IPv6 literal");
+        Assert.isFalse(Auth.isLoopbackHost("[::2]", "::1"), "another IPv6 address");
+        Assert.isTrue(Auth.isLoopbackHost("devbox:8765", "DevBox"), "configured local name, case-insensitive");
     }
 }

@@ -47,7 +47,7 @@ What to expect:
 | Bind address | `127.0.0.1` by default. |
 | Bind guard | A non-loopback `host` without a `token` refuses to start unless `allow-anonymous = true`, which logs a warning. In ad-hoc mode (`run --file`) a non-loopback `--host` always needs a token. |
 | Token | Optional shared secret, 8–256 printable ASCII characters without spaces. When set, every route except `/api/v1/health`, the dashboard page and its static assets requires `Authorization: Bearer <token>` or `X-AppLogger-Token: <token>`. Compared in constant time. Never accepted in the query string, never logged. |
-| Host header check | On a loopback address without a token, the `Host` header must be `localhost`, `127.0.0.1` or `[::1]`, or the request gets 403. This defeats DNS rebinding from web pages in a local browser. |
+| Host header check | On a loopback address without a token, the `Host` header must be `localhost`, `127.0.0.1`, `[::1]` or the configured loopback `host` itself, or the request gets 403. This defeats DNS rebinding from web pages in a local browser. |
 | Proxy guard | Without a token, requests carrying `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host` or `X-Real-IP` get 403, because behind a proxy every client looks local. |
 | CORS | `cors-origin` is only accepted together with a `token`. |
 | Symbolic links | A log file that is a symbolic link is not read unless `follow-symlinks = true` for that source; linked glob matches are skipped; linked sub-directories below a glob's base are never entered; the file is opened without following links and re-checked after opening. |

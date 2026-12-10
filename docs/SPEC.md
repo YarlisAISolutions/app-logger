@@ -208,7 +208,10 @@ A `path` is a glob if it contains any of `* ? [ {`. Otherwise it is a literal fi
 - Only regular files match. A match that is a symbolic link is skipped unless
   `follow-symlinks = true`. `match = newest` → the single match with the latest
   modification time (ties: lexicographically greatest path). `match = all` → the
-  `max-files` newest matches, ordered newest first.
+  `max-files` newest matches, ordered newest first. A match that disappears during
+  the walk is skipped; a match whose modification time cannot be read (for example
+  permission denied) is kept and ranks oldest, so it never hides readable matches
+  and reports its own per-file error when it is read.
 
 ### Symbolic links — `follow-symlinks`
 
@@ -372,7 +375,9 @@ Full snapshot = summary fields plus:
 - **CORS** requires a token (config error otherwise).
 - **Host header check** (DNS-rebinding defence): when no token is configured and
   the bind address is loopback, the `Host` header's hostname must be `localhost`,
-  `127.0.0.1` or `[::1]` — otherwise `403`.
+  `127.0.0.1`, `[::1]` or the configured `[server] host` value itself (so a server
+  bound to another loopback address such as `127.0.0.2` answers under that address)
+  — otherwise `403`. The comparison is textual; no name is ever resolved.
 - Headers on every response App Logger generates: `X-Content-Type-Options: nosniff`,
   `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. Dashboard HTML adds
   `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'` — so the

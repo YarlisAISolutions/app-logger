@@ -258,7 +258,8 @@ public final class WebServer implements AutoCloseable {
         if (path == null || !path.startsWith("/") || isUnsafe(path)) {
             throw HttpError.badRequest("Invalid path");
         }
-        if (hostCheck && !Auth.isLoopbackHost(exchange.getRequestHeaders().getFirst("Host"))) {
+        if (hostCheck && !Auth.isLoopbackHost(exchange.getRequestHeaders().getFirst("Host"),
+                config.server().host())) {
             throw new HttpError(403, "forbidden", "Host header must be localhost, 127.0.0.1 or [::1]");
         }
         if (!auth.required()) {

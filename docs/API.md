@@ -70,7 +70,8 @@ authenticate users at the proxy, but keep the App Logger token.
 **Host header check.** When App Logger listens on a loopback address **and** no token
 is set, every request (including `/api/v1/health` and the dashboard) must carry a
 `Host` header naming `localhost`, `127.0.0.1` or `[::1]`, with or without a port.
-Anything else gets `403`. This stops a malicious web page from reaching your local App
+If `[server] host` is set to another loopback address (for example `127.0.0.2`), that
+exact address is accepted too. Anything else gets `403`. This stops a malicious web page from reaching your local App
 Logger through DNS rebinding. With a token configured, the check is off.
 
 ```text

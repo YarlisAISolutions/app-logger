@@ -27,6 +27,35 @@ public class PathResolverTest {
         return f;
     }
 
+    /** One match whose attributes cannot be read must not hide the readable matches. */
+    @Test
+    public void unreadableMatchDoesNotDropTheOthers() throws Exception {
+        Path newest = file("app-3.log", 0);
+        Path locked = file("app-2.log", 10);
+        Path oldest = file("app-1.log", 20);
+        PathResolver.ModifiedTime failing = f -> {
+            if (f.getFileName().toString().equals("app-2.log")) {
+                throw new java.nio.file.AccessDeniedException(f.toString());
+            }
+            return Files.getLastModifiedTime(f);
+        };
+        Assert.eq(List.of(newest), PathResolver.resolve("app-*.log", dir, false, 10, false, false, failing),
+                "newest readable match");
+        Assert.eq(List.of(newest, oldest, locked),
+                PathResolver.resolve("app-*.log", dir, true, 10, false, false, failing),
+                "all matches; the one without a readable time ranks last so its read reports the error");
+
+        PathResolver.ModifiedTime vanishing = f -> {
+            if (f.getFileName().toString().equals("app-3.log")) {
+                throw new java.nio.file.NoSuchFileException(f.toString());
+            }
+            return Files.getLastModifiedTime(f);
+        };
+        Assert.eq(List.of(locked, oldest),
+                PathResolver.resolve("app-*.log", dir, true, 10, false, false, vanishing),
+                "a match deleted during the walk is simply skipped");
+    }
+
     @Test
     public void literalPaths() throws Exception {
         Path f = file("app.log", 0);

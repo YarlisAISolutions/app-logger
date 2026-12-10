@@ -57,6 +57,17 @@ public final class PathResolver {
      */
     public static List<Path> resolve(String path, Path baseDir, boolean all, int maxFiles, boolean ignoreCase,
                                      boolean followSymlinks) throws IOException {
+        return resolve(path, baseDir, all, maxFiles, ignoreCase, followSymlinks, Files::getLastModifiedTime);
+    }
+
+    /** Reads a file's modification time; a seam so tests can make one match fail. */
+    @FunctionalInterface
+    interface ModifiedTime {
+        FileTime of(Path file) throws IOException;
+    }
+
+    static List<Path> resolve(String path, Path baseDir, boolean all, int maxFiles, boolean ignoreCase,
+                              boolean followSymlinks, ModifiedTime modifiedTime) throws IOException {
         if (!Glob.isGlob(path)) {
             Path file = baseDir.resolve(Path.of(path)).toAbsolutePath().normalize();
             if (!followSymlinks && Files.isSymbolicLink(file)) {
@@ -75,10 +86,14 @@ public final class PathResolver {
         List<Candidate> candidates = new ArrayList<>();
         for (Path file : glob.walk(baseDir, followSymlinks)) {
             try {
-                FileTime modified = Files.getLastModifiedTime(file);
+                FileTime modified = modifiedTime.of(file);
                 candidates.add(new Candidate(file.toAbsolutePath().normalize(), modified.toMillis()));
             } catch (NoSuchFileException e) {
                 // deleted between the walk and now
+            } catch (IOException e) {
+                // One match whose attributes cannot be read (permissions, a locked file) must not
+                // drop the readable ones: rank it oldest and let the read report its own error.
+                candidates.add(new Candidate(file.toAbsolutePath().normalize(), Long.MIN_VALUE));
             }
         }
         // newest first; ties: lexicographically greatest path first
