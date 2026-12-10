@@ -173,7 +173,9 @@ They build a copy of the release layout in a temporary directory
 temporary directories with a space in the path: from the local copy, over HTTP
 (served by the JDK's `jwebserver` on port 18791, `INSTALL_E2E_PORT` to change; with
 curl and with wget where present), piped like the documented one-liner, and offline
-from the archive. They also check an upgrade, a pinned version, and that a missing
+from the archive. They also check an upgrade, a pinned version, the `PATH` line in the
+start-up file of zsh, bash, fish and plain `sh` (in a home directory of their own),
+and that a missing
 release, a damaged download, a hostile `SHA256SUMS` and a foreign directory change
 nothing. The Windows script also checks that a running App Logger is not replaced
 and, on CI only, the user `PATH` update. Nothing outside the temporary directory is

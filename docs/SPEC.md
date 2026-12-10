@@ -681,11 +681,30 @@ Both do the same steps, in this order, and stop at the first failure:
 7. Make the command available. `install.sh` links `<bin-dir>/applogger` to the
    launcher. It replaces only a link that points to an App Logger launcher (an
    earlier install); a file, or a link to anything else, is left alone with a
-   warning. It never edits shell start-up files; when `<bin-dir>` is not on `PATH`
-   it prints the line to add. `install.ps1` appends `<install-dir>\bin` to the
-   **user** `PATH` in the registry, once, preserving the existing value and its
-   type, and updates the current session; if the registry value cannot be read or
-   written it warns and names the folder to add, because the install itself is done.
+   warning. `install.ps1` appends `<install-dir>\bin` to the **user** `PATH` in the
+   registry, once, preserving the existing value and its type, and updates the
+   current session; if the registry value cannot be read or written it warns and
+   names the folder to add, because the install itself is done.
+
+   When `<bin-dir>` is not on `PATH`, `install.sh` adds it for new terminals by
+   appending two lines, a comment `# Added by the App Logger installer (…)` and
+   `export PATH="<bin-dir>:$PATH"`, to the start-up file of the user's shell
+   (`$SHELL`): `~/.zshrc` (`$ZDOTDIR` honoured) for zsh; for bash `~/.bashrc`, and
+   on macOS `~/.bash_profile`, or `~/.profile` when that exists and
+   `~/.bash_profile` does not; `~/.profile` for any other shell. For fish it writes
+   `~/.config/fish/conf.d/applogger.fish` (`$XDG_CONFIG_HOME` honoured) with the
+   fish syntax. A `<bin-dir>` below the home directory is written as `$HOME/…`. The
+   line is added once: a file that already has it is left as it is. `PATH` is the
+   only variable involved; nothing else (no `JAVA_HOME`) is needed. The start-up
+   file is **not** touched, and the line to add is printed instead, when:
+   `--no-path-update` or `APPLOGGER_NO_PATH_UPDATE` is set (`0`, `false`, `no` and
+   `off` mean "do update"); `<bin-dir>` is already on `PATH`; it runs as root under
+   `sudo` (`SUDO_USER` set: the home directory may be another user's); the directory
+   name has a character outside `A-Z a-z 0-9 _ . / space + @ % , = -` (only plain
+   text is ever written into a shell file); or the file cannot be written. A script
+   cannot change the environment of the terminal that started it, so the installer
+   also prints the command for the current terminal, and uses the full path in the
+   next steps it prints.
 8. Print numbered next steps: `applogger setup`, an ad hoc `run`, `skill install`.
    With `--setup` / `-Setup` it starts `applogger setup` on the terminal.
 
@@ -694,14 +713,15 @@ Both do the same steps, in this order, and stop at the first failure:
 | Version | `--version X.Y.Z` | `-Version X.Y.Z` | `APPLOGGER_VERSION` |
 | Install directory | `--dir DIR` (default `~/.local/share/applogger`) | `-InstallDir DIR` (default `%LOCALAPPDATA%\Programs\AppLogger`) | `APPLOGGER_INSTALL_DIR` |
 | Command link directory | `--bin-dir DIR` (default `~/.local/bin`) | — | `APPLOGGER_BIN_DIR` |
-| Leave `PATH` alone | — (never edited) | `-NoPathUpdate` | `APPLOGGER_NO_PATH_UPDATE` |
+| Leave `PATH` alone | `--no-path-update` | `-NoPathUpdate` | `APPLOGGER_NO_PATH_UPDATE` |
 | Mirror | `--base-url URL` | `-BaseUrl URL` | `APPLOGGER_BASE_URL` |
 | Offline archive | `--archive FILE` | `-Archive FILE` | — |
 | Guided setup afterwards | `--setup` | `-Setup` | — |
 | Errors only | `--quiet` | `-Quiet` | — |
 
 Rules: no administrator rights are needed or requested; nothing outside the install
-directory and the command link (Windows: the user `PATH`) is changed; nothing is
+directory, the command link and the one `PATH` entry (a line in the shell start-up
+file; on Windows the user `PATH`) is changed; nothing is
 executed from the download except `applogger version`; `install.sh` defines only
 functions until its last line, so a truncated download runs nothing; `install.ps1`
 runs inside one script block and leaves no variables in the session; both are plain

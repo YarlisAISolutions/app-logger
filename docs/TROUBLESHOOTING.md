@@ -189,7 +189,8 @@ Problems with the one-line installers (`install.sh`, `install.ps1`).
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `applogger: command not found` after installing (macOS, Linux) | `~/.local/bin` is not on your `PATH`. The installer never edits shell start-up files. | Add the line the installer printed (`export PATH="$HOME/.local/bin:$PATH"`) to `~/.zshrc`, `~/.bashrc` or `~/.profile` and open a new terminal, or run it by its full path. |
+| `applogger: command not found` right after installing (macOS, Linux) | The installer added `~/.local/bin` to the `PATH` in your shell start-up file, but the terminal you ran it from keeps its old `PATH`. | Open a new terminal, or run the line the installer printed (`export PATH="$HOME/.local/bin:$PATH"`), or use the full path `~/.local/bin/applogger`. |
+| Still not found in a new terminal (macOS, Linux) | The start-up file was not changed (`--no-path-update`, `sudo`, an unwritable file), or your shell reads a different file than the one named in the installer's output. | Add `export PATH="$HOME/.local/bin:$PATH"` to the file your shell reads (`~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`). |
 | `applogger` is not recognised in another window (Windows) | Terminals that were already open keep their old `PATH`. | Open a new terminal. |
 | `could not download …/SHA256SUMS` | No release yet, a pinned version that does not exist, no network, or a proxy. | Check the [releases page](https://github.com/YarlisAISolutions/app-logger/releases). Behind a proxy set `https_proxy`. Or download the archive yourself and use `--archive FILE` / `-Archive FILE`. |
 | `checksum mismatch` | The download was cut short or changed on the way. | Run the installer again. If it repeats, do not install; report it. |
@@ -204,8 +205,9 @@ Problems with the one-line installers (`install.sh`, `install.ps1`).
 
 To remove App Logger: `applogger service uninstall` if a service is installed, then
 delete the install directory (`~/.local/share/applogger`, or
-`%LOCALAPPDATA%\Programs\AppLogger`) and the `~/.local/bin/applogger` link (Windows:
-remove the `bin` entry from your user `PATH`). `applogger skill uninstall` removes
+`%LOCALAPPDATA%\Programs\AppLogger`) and the `~/.local/bin/applogger` link, and remove
+the line marked `# Added by the App Logger installer` from your shell start-up file
+(Windows: remove the `bin` entry from your user `PATH`). `applogger skill uninstall` removes
 the agent skill.
 
 ## Downloads on macOS and Windows

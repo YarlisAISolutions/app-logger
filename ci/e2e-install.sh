@@ -32,6 +32,9 @@ PORT=${INSTALL_E2E_PORT:-18791}
 [ -f "$INSTALLER" ] || { echo "installer not found: $INSTALLER" >&2; exit 2; }
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/applogger install e2e.XXXXXX")
+# The PATH section below turns this back on, with a HOME of its own; everywhere else the
+# installer must not write shell start-up files.
+export APPLOGGER_NO_PATH_UPDATE=1
 SERVER_PID=""
 TLS_PID=""
 STEP=0
@@ -155,6 +158,92 @@ log "ok: environment variables, file:// mirror, --quiet"
 install 0 --base-url "$REL"
 installed "$WORK/home/.local/share/applogger" "$WORK/home/.local/bin"
 log "ok: default directories under HOME"
+
+# ---------------------------------------------------------------- PATH: one line in the shell's start-up file
+# path_case <shell> <start-up file, relative to HOME>: the file exists already, with a line
+# of the user's own
+path_case() {
+    local shell=$1 file=$2 home found
+    home="$WORK/path home $(basename "$1") $STEP"
+    mkdir -p "$home/$(dirname "$file")"
+    echo "# my own line" >"$home/$file"
+    STEP=$((STEP + 1))
+    HOME="$home" SHELL="$shell" APPLOGGER_NO_PATH_UPDATE=0 sh "$INSTALLER" --base-url "$REL" \
+        >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: install with SHELL=$shell"
+    expect_output "Added $home/.local/bin to your PATH in $home/$file"
+    expect_output "New terminals can run 'applogger'"
+    installed "$home/.local/share/applogger" "$home/.local/bin"
+    [ "$(head -n 1 "$home/$file")" = "# my own line" ] || fail "step $STEP: $file lost its own content"
+    # a second run does not add the line again
+    STEP=$((STEP + 1))
+    HOME="$home" SHELL="$shell" APPLOGGER_NO_PATH_UPDATE=0 sh "$INSTALLER" --base-url "$REL" \
+        >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: second install with SHELL=$shell"
+    expect_output "is already added to your PATH in $home/$file"
+    [ "$(grep -c 'App Logger installer' "$home/$file")" = 1 ] || fail "step $STEP: the PATH line is in $file more than once"
+    # a new shell that reads the file finds the command
+    found=$(HOME="$home" PATH=/usr/bin:/bin sh -c '. "$1" && command -v applogger' _ "$home/$file") \
+        || fail "step $STEP: after reading $file the command is not found"
+    [ "$found" = "$home/.local/bin/applogger" ] || fail "step $STEP: after reading $file, applogger is $found"
+}
+path_case /bin/zsh .zshrc
+if [ "$(uname -s)" = Darwin ]; then
+    path_case /bin/bash .bash_profile            # macOS terminals start login shells
+    path_case /bin/bash .profile                 # ... and read ~/.profile when there is no ~/.bash_profile
+else
+    path_case /usr/bin/bash .bashrc
+fi
+path_case /bin/dash .profile
+
+# fish has its own syntax and its own directory
+FISH_HOME="$WORK/path home fish"
+mkdir -p "$FISH_HOME"
+STEP=$((STEP + 1))
+HOME="$FISH_HOME" SHELL=/usr/local/bin/fish APPLOGGER_NO_PATH_UPDATE=0 XDG_CONFIG_HOME="" sh "$INSTALLER" \
+    --base-url "$REL" >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: install with SHELL=fish"
+expect_output "Added $FISH_HOME/.local/bin to your PATH in $FISH_HOME/.config/fish/conf.d/applogger.fish"
+expect_output "set -gx PATH"
+# shellcheck disable=SC2016  # the file must contain the text $HOME and $PATH, not their values
+grep -Fq 'set -gx PATH "$HOME/.local/bin" $PATH' "$FISH_HOME/.config/fish/conf.d/applogger.fish" \
+    || fail "step $STEP: the fish start-up file does not set the PATH"
+
+# cases where no start-up file is touched: asked not to, already on the PATH, a directory
+# name that is not plain text, a start-up file that cannot be written, sudo
+no_path_edit() {
+    local home=$1 message=$2 files
+    shift 2
+    mkdir -p "$home"
+    STEP=$((STEP + 1))
+    env HOME="$home" SHELL=/bin/zsh "$@" sh "$INSTALLER" --base-url "$REL" >"$WORK/last-output.txt" 2>&1 \
+        || fail "step $STEP: install ($message)"
+    files=$(find "$home" -maxdepth 1 -type f -name '.*')
+    [ -z "$files" ] || fail "step $STEP: a start-up file was written although $message: $files"
+    installed "$home/.local/share/applogger" "$home/.local/bin"
+}
+no_path_edit "$WORK/path home optout" "APPLOGGER_NO_PATH_UPDATE=1" APPLOGGER_NO_PATH_UPDATE=1
+expect_output "is not on your PATH"
+no_path_edit "$WORK/path home on path" "the directory is on the PATH" APPLOGGER_NO_PATH_UPDATE=0 \
+    PATH="$WORK/path home on path/.local/bin:$PATH"
+if grep -q "your PATH" "$WORK/last-output.txt"; then fail "step $STEP: a PATH hint although the directory is on the PATH"; fi
+mkdir -p "$WORK/path home unwritable/.zshrc"       # a directory where the file would be
+no_path_edit "$WORK/path home unwritable" "the start-up file cannot be written" APPLOGGER_NO_PATH_UPDATE=0
+expect_output "is not on your PATH"
+if [ "$(id -u)" = 0 ]; then
+    no_path_edit "$WORK/path home sudo" "it runs under sudo" APPLOGGER_NO_PATH_UPDATE=0 SUDO_USER=someone
+    expect_output "is not on your PATH"
+fi
+ODD="$WORK/path home odd"
+mkdir -p "$ODD"
+STEP=$((STEP + 1))
+HOME="$ODD" SHELL=/bin/zsh APPLOGGER_NO_PATH_UPDATE=0 sh "$INSTALLER" --base-url "$REL" \
+    --bin-dir "$ODD/a\$b/bin" --no-path-update >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: --no-path-update"
+[ ! -e "$ODD/.zshrc" ] || fail "step $STEP: --no-path-update still wrote a start-up file"
+STEP=$((STEP + 1))
+HOME="$ODD" SHELL=/bin/zsh APPLOGGER_NO_PATH_UPDATE=0 sh "$INSTALLER" --base-url "$REL" \
+    --bin-dir "$ODD/a\$b/bin" >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: a link directory with a \$ in its name"
+[ ! -e "$ODD/.zshrc" ] || fail "step $STEP: a directory name with a \$ was written into a start-up file"
+expect_output "is not on your PATH"
+[ -h "$ODD/a\$b/bin/applogger" ] || fail "step $STEP: the command link is missing"
+log "ok: PATH line added once for zsh, bash, fish and sh; left alone when asked, not needed or not safe"
 
 # ---------------------------------------------------------------- 5. piped through sh, like the documented one-liner
 C="$WORK/install c/applogger"

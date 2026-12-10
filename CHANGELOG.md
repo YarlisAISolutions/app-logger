@@ -15,7 +15,9 @@ First public release.
 - **One-line install.** `curl -fsSL …/install.sh | sh` on macOS and Linux and
   `irm …/install.ps1 | iex` on Windows pick the archive for the machine, verify its
   SHA-256 against the release's `SHA256SUMS`, check that it runs, install it without
-  administrator rights and print the next steps. Running it again upgrades in place.
+  administrator rights, put the command on the `PATH` (the user `PATH` on Windows;
+  one line in the shell start-up file on macOS and Linux when it is not there
+  already) and print the next steps. Running it again upgrades in place.
   Options for a pinned version, other directories, a mirror, an offline archive and
   starting the guided setup right away.
 - **Agent skill.** `skills/app-logger` is an Agent Skill (`SKILL.md` plus references)

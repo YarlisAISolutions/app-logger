@@ -102,7 +102,16 @@ What the installer does, and does not do:
 - It picks the archive for your OS and CPU, which bundles its own Java runtime, and downloads it from this repository's [releases](https://github.com/YarlisAISolutions/app-logger/releases).
 - It checks the archive's SHA-256 against the release's `SHA256SUMS` and stops on a mismatch. That catches a damaged or swapped download. It cannot prove who built the release, because the checksums come from the same place as the archive.
 - It runs the new version once (`applogger version`) before it replaces an existing install, so a build that does not run on your machine never overwrites one that does.
-- It needs no administrator rights. It installs to `~/.local/share/applogger` and links the command into `~/.local/bin` (Windows: `%LOCALAPPDATA%\Programs\AppLogger`, added to your user `PATH`). On macOS and Linux it does not edit your shell start-up files; if `~/.local/bin` is not on your `PATH` it prints the one line to add.
+- It needs no administrator rights. It installs to `~/.local/share/applogger` and links the command into `~/.local/bin` (Windows: `%LOCALAPPDATA%\Programs\AppLogger`).
+- It puts the command on your `PATH`, which is the only environment variable App Logger needs: there is no `JAVA_HOME` to set, because the archive brings its own Java.
+
+  | OS | What it changes | When `applogger` works |
+  |---|---|---|
+  | Windows | Adds `…\AppLogger\bin` to your **user** `PATH` (registry), once, keeping what is there. | In the same PowerShell window right away, and in every new window. |
+  | macOS | If `~/.local/bin` is not on the `PATH`: adds one `export PATH=…` line to `~/.zshrc` (zsh), `~/.bash_profile` (bash) or `~/.profile`. | In every new terminal. |
+  | Linux | The same, in `~/.bashrc` (bash), `~/.zshrc` (zsh) or `~/.profile`; for fish, `~/.config/fish/conf.d/applogger.fish`. Many distributions already have `~/.local/bin` on the `PATH`, and then nothing is changed. | In every new terminal, or at once when it was already on the `PATH`. |
+
+  On macOS and Linux a script cannot change the terminal it was started from, so for that one window the installer prints the line to run (`export PATH="$HOME/.local/bin:$PATH"`), and every command it suggests uses the full path, so it works immediately either way. The line is added once, never twice. Use `--no-path-update` (Windows: `-NoPathUpdate`) to leave your `PATH` alone; it is also left alone under `sudo`, where the home directory can be someone else's.
 - Running it again upgrades in place and keeps a `conf/applogger.conf` in the install directory. On Windows it refuses to replace an App Logger that is running and tells you to stop it first.
 
 Options go after `sh -s --`, or in environment variables:
@@ -112,7 +121,7 @@ Options go after `sh -s --`, or in environment variables:
 | `--version 0.1.0` | `-Version 0.1.0` | `APPLOGGER_VERSION` | Install this release instead of the latest. |
 | `--dir DIR` | `-InstallDir DIR` | `APPLOGGER_INSTALL_DIR` | Install directory. |
 | `--bin-dir DIR` | | `APPLOGGER_BIN_DIR` | Where the `applogger` command link goes. |
-| | `-NoPathUpdate` | `APPLOGGER_NO_PATH_UPDATE=1` | Leave the user `PATH` alone. |
+| `--no-path-update` | `-NoPathUpdate` | `APPLOGGER_NO_PATH_UPDATE=1` | Leave the `PATH` alone (shell start-up file; on Windows the user `PATH`). |
 | `--base-url URL` | `-BaseUrl URL` | `APPLOGGER_BASE_URL` | A release mirror: an `https` URL or a local directory laid out like the releases page. |
 | `--archive FILE` | `-Archive FILE` | | Install an archive you already downloaded (offline). A `FILE.sha256` next to it is checked. |
 | `--setup` | `-Setup` | | Start `applogger setup` when the install is done. |
@@ -133,7 +142,7 @@ curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/i
 
 Prefer to read a script before you run it? Download it, read it, then run it: `curl -fsSLO https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh && less install.sh && sh install.sh`.
 
-To uninstall: `applogger service uninstall` if you installed a service, then delete the install directory and the `~/.local/bin/applogger` link (Windows: delete the folder and remove its `bin` entry from your user `PATH`).
+To uninstall: `applogger service uninstall` if you installed a service, then delete the install directory and the `~/.local/bin/applogger` link, and remove the line marked `# Added by the App Logger installer` from your shell start-up file (Windows: delete the folder and remove its `bin` entry from your user `PATH`).
 
 Alpine Linux (musl) and other platforms without a bundled build: use the [plain JAR](#b-plain-jar-your-own-java-17-or-newer).
 

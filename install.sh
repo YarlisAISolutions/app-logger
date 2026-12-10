@@ -5,8 +5,10 @@
 #
 # It downloads the release archive for this machine (it bundles its own Java
 # runtime), checks its SHA-256 against the release's SHA256SUMS, unpacks it and
-# links the 'applogger' command. No root needed. Nothing is changed outside the
-# install directory and the command link; shell start-up files are not edited.
+# links the 'applogger' command. No root needed. If the link's directory is not on
+# your PATH yet, one line is added to your shell's start-up file so that it is
+# (--no-path-update to leave that to you). Nothing else is changed outside the
+# install directory and the command link. No JAVA_HOME or other variable is needed.
 #
 # Options (after 'sh -s --') or environment variables:
 #
@@ -15,6 +17,7 @@
 #   --bin-dir DIR     APPLOGGER_BIN_DIR       directory for the command link (default: ~/.local/bin)
 #   --base-url URL    APPLOGGER_BASE_URL      release mirror: an https URL or a local directory
 #   --archive FILE                            install this already-downloaded archive (offline)
+#   --no-path-update  APPLOGGER_NO_PATH_UPDATE  do not add the link's directory to your PATH
 #   --setup                                   start the guided setup when the install is done
 #   --quiet                                   print errors only
 #   --help
@@ -85,13 +88,78 @@ Usage: install.sh [options]
   --bin-dir DIR     directory for the 'applogger' command link (default: ~/.local/bin)
   --base-url URL    release mirror: an https URL or a local directory
   --archive FILE    install this already-downloaded archive (offline)
+  --no-path-update  do not add the link's directory to your PATH (shell start-up file)
   --setup           start the guided setup when the install is done
   --quiet           print errors only
   --help            show this help
 
 The same settings can be given as APPLOGGER_VERSION, APPLOGGER_INSTALL_DIR,
-APPLOGGER_BIN_DIR and APPLOGGER_BASE_URL.
+APPLOGGER_BIN_DIR, APPLOGGER_BASE_URL and APPLOGGER_NO_PATH_UPDATE=1.
 EOF
+}
+
+# update_path: make new terminals find the command by adding $bin_dir to the PATH in the
+# start-up file of the user's shell. Sets path_file to the file that now has the line
+# (and path_added=1 when this run wrote it); returns 1 when nothing was or could be done,
+# and then the caller prints the line for the user to add.
+#
+#   zsh   ~/.zshrc (or $ZDOTDIR/.zshrc)
+#   bash  ~/.bashrc; on macOS, where terminals start login shells, ~/.bash_profile
+#         (or ~/.profile when that is the one that exists)
+#   fish  ~/.config/fish/conf.d/applogger.fish
+#   other ~/.profile
+update_path() {
+    path_file=""
+    path_added=0
+    # Only plain characters are ever written into a shell file.
+    case $bin_dir in
+        *[!A-Za-z0-9_./\ +@%,=-]*) return 1 ;;
+    esac
+    # Under sudo, HOME can still be the invoking user's: do not write root-owned lines there.
+    if [ "$(id -u 2>/dev/null || echo 0)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then
+        return 1
+    fi
+    # "$HOME" stays symbolic, so the line survives a home directory that moves.
+    case $bin_dir in
+        "$HOME"/*) shown="\$HOME/${bin_dir#"$HOME"/}" ;;
+        *) shown=$bin_dir ;;
+    esac
+    case ${SHELL:-} in
+        */fish)
+            path_file="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/applogger.fish"
+            if [ -f "$path_file" ] && grep -Fq "\"$shown\"" "$path_file"; then
+                return 0
+            fi
+            mkdir -p "$(dirname "$path_file")" 2>/dev/null || return 1
+            {
+                printf '# Added by the App Logger installer (https://github.com/%s)\n' "$REPO"
+                printf 'if not contains "%s" $PATH\n    set -gx PATH "%s" $PATH\nend\n' "$shown" "$shown"
+            } >"$path_file" 2>/dev/null || return 1
+            path_added=1
+            return 0 ;;
+        */zsh) path_file="${ZDOTDIR:-$HOME}/.zshrc" ;;
+        */bash)
+            if [ "$os" = macos ]; then
+                if [ -f "$HOME/.bash_profile" ] || [ ! -f "$HOME/.profile" ]; then
+                    path_file="$HOME/.bash_profile"
+                else
+                    path_file="$HOME/.profile"
+                fi
+            else
+                path_file="$HOME/.bashrc"
+            fi ;;
+        *) path_file="$HOME/.profile" ;;
+    esac
+    line="export PATH=\"$shown:\$PATH\""
+    if [ -f "$path_file" ] && grep -Fq "$line" "$path_file"; then
+        return 0
+    fi
+    {
+        printf '\n# Added by the App Logger installer (https://github.com/%s)\n' "$REPO"
+        printf '%s\n' "$line"
+    } >>"$path_file" 2>/dev/null || return 1
+    path_added=1
+    return 0
 }
 
 have() {
@@ -222,6 +290,11 @@ main() {
     base_url=${APPLOGGER_BASE_URL:-}
     archive=""
     setup=0
+    path_update=1
+    case ${APPLOGGER_NO_PATH_UPDATE:-} in
+        "" | 0 | false | no | off) ;;
+        *) path_update=0 ;;
+    esac
 
     while [ $# -gt 0 ]; do
         case $1 in
@@ -241,6 +314,7 @@ main() {
             --base-url=*) base_url=${1#*=}; shift ;;
             --archive=*) archive=${1#*=}; shift ;;
             --setup) setup=1; shift ;;
+            --no-path-update) path_update=0; shift ;;
             --quiet) quiet=1; shift ;;
             --help | -h) usage; exit 0 ;;
             *) die "unknown option '$1' (try --help)" ;;
@@ -473,15 +547,32 @@ $(cat "$tmp/version-error.txt")"
     say "  Files    $dir"
     if [ "$linked" -eq 1 ] && [ "$on_path" -eq 0 ]; then
         case ${SHELL:-} in
-            */zsh) profile="$HOME/.zshrc" ;;
-            */bash) profile="$HOME/.bashrc" ;;
-            *) profile="$HOME/.profile" ;;
+            */fish) now="set -gx PATH \"$bin_dir\" \$PATH" ;;
+            *) now="export PATH=\"$bin_dir:\$PATH\"" ;;
         esac
         say ""
-        say "  $bin_dir is not on your PATH. To type just 'applogger', add this line to $profile"
-        say "  and open a new terminal:"
-        say ""
-        say "    export PATH=\"$bin_dir:\$PATH\""
+        if [ "$path_update" -eq 1 ] && update_path; then
+            if [ "$path_added" -eq 1 ]; then
+                say "  Added $bin_dir to your PATH in $path_file"
+            else
+                say "  $bin_dir is already added to your PATH in $path_file"
+            fi
+            say "  New terminals can run 'applogger'. This terminal cannot be changed from here;"
+            say "  to use the short name in it too, run:"
+            say ""
+            say "    $now"
+        else
+            case ${SHELL:-} in
+                */zsh) profile="$HOME/.zshrc" ;;
+                */bash) profile="$HOME/.bashrc" ;;
+                */fish) profile="$HOME/.config/fish/config.fish" ;;
+                *) profile="$HOME/.profile" ;;
+            esac
+            say "  $bin_dir is not on your PATH. To type just 'applogger', add this line to $profile"
+            say "  and open a new terminal:"
+            say ""
+            say "    $now"
+        fi
     fi
     if [ "$upgrade" -eq 1 ]; then
         say ""
