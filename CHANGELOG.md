@@ -12,6 +12,22 @@ First public release.
 
 ### Added
 
+- **One-line install.** `curl -fsSL …/install.sh | sh` on macOS and Linux and
+  `irm …/install.ps1 | iex` on Windows pick the archive for the machine, verify its
+  SHA-256 against the release's `SHA256SUMS`, check that it runs, install it without
+  administrator rights, put the command on the `PATH` (the user `PATH` on Windows;
+  one line in the shell start-up file on macOS and Linux when it is not there
+  already) and print the next steps. Running it again upgrades in place.
+  Options for a pinned version, other directories, a mirror, an offline archive and
+  starting the guided setup right away.
+- **Agent skill.** `skills/app-logger` is an Agent Skill (`SKILL.md` plus references)
+  that teaches AI coding agents to install, configure, run and query App Logger.
+  `applogger skill install` writes the copy bundled in the JAR for Claude Code,
+  OpenAI Codex, Cursor, Gemini CLI, GitHub Copilot or the shared `.agents/skills`
+  directory, per user or per project; `list`, `uninstall`, `show`, `--dry-run`. The
+  repository is also a Claude Code plugin, and works with `gh skill install`,
+  `npx skills add` and `gemini skills install`. `AGENTS.md` carries the project
+  rules for coding agents that do not read `CLAUDE.md`.
 - **Tailing.** Reads the last *N* lines of any text log file by reading backwards from
   the end in 64 KiB chunks, never the whole file. Bounded by `lines` (1–10000),
   `max-scan-bytes` (4KB–1GB, default 16MB) and `max-line-length` (64–1048576

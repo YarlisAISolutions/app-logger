@@ -137,6 +137,8 @@ public final class Main {
                 return SetupWizard.run(rest, in, out, err);
             case "service":
                 return ServiceCli.run(List.copyOf(rest), out, err);
+            case "skill":
+                return SkillCommand.run(rest, out, err);
             case "version":
                 if (!rest.isEmpty()) {
                     throw new UsageException("'version' takes no arguments");

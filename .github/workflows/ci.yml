@@ -1,5 +1,6 @@
-# App Logger CI: build, unit tests, bundled-runtime distribution, smoke test and
-# service end-to-end tests on six platforms; Java 17/21 compatibility; Docker image.
+# App Logger CI: build, unit tests, bundled-runtime distribution, smoke test, installer
+# and service end-to-end tests on six platforms; Java 17/21 compatibility; Docker image;
+# shell lint.
 # A JDK is the only build tool: every step runs `java build/Build.java …`.
 # Third-party policy: only official GitHub `actions/*` actions are used, each pinned
 # to a full commit SHA (the organisation requires it) with the release tag in a
@@ -80,6 +81,12 @@ jobs:
           DIST_DIR: ${{ steps.dist.outputs.dir }}
         run: bash ci/smoke.sh "$DIST_DIR"
 
+      - name: Installer end-to-end (install.sh)
+        if: runner.os != 'Windows'
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: bash ci/e2e-install.sh "$DIST_DIR"
+
       - name: Service end-to-end (system)
         if: runner.os != 'Windows'
         env:
@@ -99,6 +106,20 @@ jobs:
         env:
           DIST_DIR: ${{ steps.dist.outputs.dir }}
         run: ./ci/smoke.ps1 -DistDir "$env:DIST_DIR"
+
+      - name: Installer end-to-end (install.ps1, Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: ./ci/e2e-install.ps1 -DistDir "$env:DIST_DIR"
+
+      - name: Installer end-to-end (install.ps1, PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: ./ci/e2e-install.ps1 -DistDir "$env:DIST_DIR"
 
       - name: Service end-to-end (system, native Windows service)
         if: runner.os == 'Windows'
@@ -250,10 +271,25 @@ jobs:
           [ "$health" = healthy ] || { echo "container health is '$health'" >&2; exit 1; }
           echo "container healthy"
 
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The installer is piped into `sh` by users, so it must be clean POSIX sh.
+      - name: Lint shell scripts
+        run: |
+          shellcheck --version
+          shellcheck --severity=warning --shell=sh install.sh src/dist/bin/applogger
+          shellcheck --severity=warning ci/*.sh
+
   # Single required check for branch protection.
   ci-ok:
     if: always()
-    needs: [build, compat, docker]
+    needs: [build, compat, docker, lint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

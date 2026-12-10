@@ -30,6 +30,8 @@ final class Help {
               tail     [--config FILE] <source> | --file PATH [--lines N]
                                                   Print the last lines once and exit
               service  <install|uninstall|start|stop|restart|status|print> ...
+              skill    <list|install|uninstall|show> ...
+                                                  Teach AI coding agents to use App Logger
               version                             Print version, Java, OS
               help     [command]
 
@@ -102,6 +104,37 @@ final class Help {
 
                         Installs and controls App Logger as an always-on background service
                         (systemd, launchd, Windows Task Scheduler or a native Windows service).
+                        """;
+            case "skill":
+                return """
+                        Usage: applogger skill list
+                               applogger skill install   [--agent NAME[,NAME...]] [--scope user|project]
+                                                         [--dir DIR] [--force] [--dry-run]
+                               applogger skill uninstall [--agent NAME[,NAME...]] [--scope user|project]
+                                                         [--dir DIR] [--dry-run]
+                               applogger skill show
+
+                        Installs the App Logger agent skill, a folder with a SKILL.md in the open
+                        Agent Skills format, so AI coding agents know how to install, configure,
+                        run and query App Logger. The skill ships inside App Logger: no download.
+
+                          list             show each agent, whether it was found, and its directory
+                          install          write the skill; an existing copy is updated
+                          uninstall        remove the files install wrote (other files are kept)
+                          show             print SKILL.md
+
+                          --agent NAME     claude, codex, cursor, gemini, copilot, agents, all or
+                                           auto (default). 'agents' is the shared .agents/skills
+                                           directory read by Codex, Cursor, Gemini CLI, GitHub
+                                           Copilot and others. 'auto' installs for the agents found
+                                           in your home directory, or to 'agents' when none is.
+                          --scope SCOPE    user (default): your home directory, every project;
+                                           project: the current directory, for this project only
+                          --dir DIR        install into this skills directory instead (the skill
+                                           becomes DIR/app-logger); not with --agent or --scope
+                          --force          write into an existing app-logger folder that is not
+                                           the App Logger skill
+                          --dry-run        show what would be done, change nothing
                         """;
             case "version":
                 return """
