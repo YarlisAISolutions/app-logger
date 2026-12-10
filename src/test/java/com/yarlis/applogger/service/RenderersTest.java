@@ -328,6 +328,7 @@ public class RenderersTest {
 
     @Test
     public void specRejectsControlCharacters() {
+        Assume.that(java.io.File.separatorChar == '/', "Windows paths cannot contain control characters");
         ServiceSpec spec = unix(Scope.USER, "applogger", "/tmp/a\nb.conf", null);
         ServiceException e = Assert.throwsType(ServiceException.class, spec::validateForDefinition);
         Assert.eq(2, e.exitCode());

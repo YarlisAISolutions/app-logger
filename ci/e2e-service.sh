@@ -12,7 +12,7 @@
 #   system      install machine-wide (runs the service commands with sudo). A root
 #               service must only run root-owned files, so this first proves that
 #               installing from the runner-owned <dist-dir> is REFUSED, then installs
-#               from a root-owned copy (/opt/applogger-e2e) with a root-owned config
+#               from a root-owned copy (e.g. /opt/applogger-e2e) with a root-owned config
 #               (/etc/applogger-e2e/applogger.conf).
 #
 # Needs: bash, curl, sudo (passwordless, as on CI runners). Exit code 0 = pass.
@@ -76,15 +76,23 @@ RUN_CONFIG="$CONFIG"    # config passed to install
 SYS_HOME=""
 SYS_CONF_DIR=""
 if [ "$SCOPE" = system ]; then
-    SYS_HOME=/opt/applogger-e2e
-    if [ ! -d /opt ]; then
-        sudo mkdir -p /opt && sudo chown 0:0 /opt && sudo chmod 755 /opt
+    # A root service is only installed from a directory chain that is root-owned and not
+    # writable by group or others. Hosted runners differ: /opt is world-writable on the
+    # Linux images, /usr/local belongs to the runner user on Intel Macs. Take the first
+    # parent that qualifies (the same rule App Logger applies).
+    trusted_dir() { [ -d "$1" ] && [ -n "$(find "$1" -maxdepth 0 -user 0 ! -perm -002 ! -perm -020 2>/dev/null)" ]; }
+    for parent in /opt /usr/local/lib /usr/local /usr/lib /var/lib "/Library/Application Support" /Library; do
+        if trusted_dir "$parent"; then
+            SYS_HOME="$parent/applogger-e2e"
+            break
+        fi
+        log "not using $parent as install location: $(ls -ld "$parent" 2>&1)"
+    done
+    if [ -z "$SYS_HOME" ]; then
+        echo "E2E FAILED: no root-owned, non-writable directory found to install into" >&2
+        exit 1
     fi
-    if [ "$(owner_uid /opt)" != 0 ]; then
-        # Some images hand /opt to the runner user; a root service must not run from there.
-        log "/opt is not owned by root ($(ls -ld /opt)); using a root-owned location instead"
-        if [ "$OS" = Darwin ]; then SYS_HOME="/Library/AppLogger E2E"; else SYS_HOME=/usr/local/lib/applogger-e2e; fi
-    fi
+    log "system-scope install location: $SYS_HOME"
     SYS_CONF_DIR=/etc/applogger-e2e
 fi
 

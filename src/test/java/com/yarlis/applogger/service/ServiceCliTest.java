@@ -182,9 +182,12 @@ public class ServiceCliTest {
 
     @Test
     public void runNativeRefusesWhenUnsupported() {
-        Fixture f = new Fixture(Platform.OS.WINDOWS);
-        Assert.eq(1, f.run("run-native", "--name", "AppLogger-e2e", "--config", f.config.toString()));
-        Assert.contains(f.err(), "Java 22");
+        // On Windows with Java 22+ the native host exists; "unsupported" can only be tested elsewhere.
+        if (!com.yarlis.applogger.service.windows.NativeServiceHost.isSupported()) {
+            Fixture f = new Fixture(Platform.OS.WINDOWS);
+            Assert.eq(1, f.run("run-native", "--name", "AppLogger-e2e", "--config", f.config.toString()));
+            Assert.contains(f.err(), "Java 22");
+        }
         Assert.eq(2, new Fixture(Platform.OS.WINDOWS).run("run-native", "--scope", "system"));
     }
 

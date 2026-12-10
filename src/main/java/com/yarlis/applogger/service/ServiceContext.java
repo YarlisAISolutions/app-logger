@@ -148,7 +148,8 @@ final class ServiceContext {
      */
     Path writeTempFile(String prefix, String suffix, byte[] content) throws ServiceException {
         if (dryRun) {
-            Path placeholder = tempDir.resolve(prefix + "<random>" + suffix);
+            // "RANDOM" stands for the random part; it must be a valid file name on Windows too.
+            Path placeholder = tempDir.resolve(prefix + "RANDOM" + suffix);
             dry("would write a temporary file " + placeholder + " (" + content.length + " bytes)");
             return placeholder;
         }

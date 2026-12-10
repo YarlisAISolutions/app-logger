@@ -42,6 +42,12 @@ final class Fixture {
         ctx.facts = facts;
         ctx.fsRoot = root;
         ctx.tempDir = Temp.dir();
+        // Hermetic: only programs the test created (everything lives under the temp directory)
+        // exist, never the real whoami.exe or systemctl of the machine running the tests.
+        ctx.programExists = path -> {
+            Path real = ctx.real(path).toAbsolutePath().normalize();
+            return real.startsWith(home.getParent()) && java.nio.file.Files.isRegularFile(real);
+        };
         ctx.userName = "siri";
         ctx.sleeper = millis -> { };
         ctx.runsFromJar = true;

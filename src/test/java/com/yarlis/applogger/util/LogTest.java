@@ -20,6 +20,7 @@ public class LogTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream stream = new PrintStream(bytes, true, StandardCharsets.UTF_8);
         Log.setConsoleStream(stream);
+        Log.setConsole(true);   // another test may have switched the console sink off
         try {
             code.run();
         } finally {

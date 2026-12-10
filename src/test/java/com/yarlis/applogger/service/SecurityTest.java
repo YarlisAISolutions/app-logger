@@ -463,6 +463,6 @@ public class SecurityTest {
         Fixture d = new Fixture(Platform.OS.WINDOWS);
         Assert.eq(0, d.run("install", "--dry-run", "--config", d.config.toString()), d.all());
         Assert.contains(d.out(), "would write a temporary file");
-        Assert.contains(d.out(), "applogger-task-<random>.xml");
+        Assert.contains(d.out(), "applogger-task-RANDOM.xml");
     }
 }
