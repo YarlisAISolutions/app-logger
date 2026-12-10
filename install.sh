@@ -167,7 +167,9 @@ fetch() {
     case $1 in
         https://*)
             case $downloader in
-                curl) curl --fail --silent --show-error --location --retry 2 \
+                # --no-insecure: a 'insecure' line in ~/.curlrc must not switch certificate
+                # checks off here. The rest of ~/.curlrc (a proxy, a CA bundle) still applies.
+                curl) curl --fail --silent --show-error --location --retry 2 --no-insecure \
                     --proto '=https' --proto-redir '=https' -o "$2" "$1" ;;
                 wget) wget -q -O "$2" "$1" ;;
             esac ;;

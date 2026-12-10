@@ -161,6 +161,16 @@ try {
     if (Test-Path -LiteralPath (Join-Path $a 'lib\left-over-from-the-old-version')) { Fail 'files of the old version survived the upgrade' }
     Log 'ok: upgrade to a pinned version replaces the files and keeps conf\applogger.conf'
 
+    # a junction to the install folder: the real folder is upgraded and the junction stays
+    $junction = Join-Path $work 'link to a'
+    New-Item -ItemType Junction -Path $junction -Target $a | Out-Null
+    Install 0 @('-BaseUrl', $rel, '-InstallDir', $junction, '-NoPathUpdate')
+    Expect-Output 'replaced the previous version'
+    if ((Get-Item -LiteralPath $junction -Force).LinkType -ne 'Junction') { Fail 'the junction to the install folder was replaced by a folder' }
+    Assert-Installed $a
+    Assert-Installed $junction
+    Log 'ok: an install folder given as a junction is upgraded in place'
+
     # ---------------------------------------------------------------- 3. piped to Invoke-Expression, settings from the environment
     $b = Join-Path $work 'install b\App Logger'
     $command = "`$env:APPLOGGER_BASE_URL = $(Quote $rel); `$env:APPLOGGER_INSTALL_DIR = $(Quote $b); " +

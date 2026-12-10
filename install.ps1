@@ -122,6 +122,22 @@
         $installDir = Join-Path $env:LOCALAPPDATA 'Programs\AppLogger'
     }
     $installDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($installDir).TrimEnd('\')
+    # A junction or symbolic link to the real folder: work on the real folder. Renaming the
+    # link itself would leave the real installation behind.
+    for ($hop = 0; $hop -lt 8 -and (Test-Path -LiteralPath $installDir); $hop++) {
+        $item = Get-Item -LiteralPath $installDir -Force
+        if (-not $item.LinkType) {
+            break
+        }
+        $linkTarget = [string]@($item.Target)[0]
+        if (-not $linkTarget) {
+            throw "applogger install: $installDir is a link that cannot be resolved; give the folder it points to"
+        }
+        if (-not [System.IO.Path]::IsPathRooted($linkTarget)) {
+            $linkTarget = Join-Path (Split-Path -Parent $installDir) $linkTarget
+        }
+        $installDir = [System.IO.Path]::GetFullPath($linkTarget).TrimEnd('\')
+    }
     $parent = Split-Path -Parent $installDir
     $protected = @($env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA, $env:ProgramFiles, $env:SystemRoot) |
         Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }

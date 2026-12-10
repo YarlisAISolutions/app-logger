@@ -707,6 +707,12 @@ functions until its last line, so a truncated download runs nothing; `install.ps
 runs inside one script block and leaves no variables in the session; both are plain
 ASCII. The checksum protects against a damaged or substituted download, not against
 a compromised release: `SHA256SUMS` comes from the same origin as the archive.
+Transport: with curl, `install.sh` allows only HTTPS, also for redirects
+(`--proto`, `--proto-redir`), and passes `--no-insecure`, so an `insecure` line in
+`~/.curlrc` cannot switch certificate checks off; the rest of `~/.curlrc` (a proxy,
+a CA bundle) still applies. With wget it relies on wget's own defaults, which do not
+limit redirects to HTTPS; curl is used when both are present. `install.ps1` resolves
+an install folder that is a junction or symbolic link to the folder it points to.
 `APPLOGGER_DOWNLOADER=curl|wget` forces the download tool of `install.sh` (tests).
 
 ### Agent skill

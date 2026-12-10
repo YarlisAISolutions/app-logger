@@ -33,6 +33,7 @@ PORT=${INSTALL_E2E_PORT:-18791}
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/applogger install e2e.XXXXXX")
 SERVER_PID=""
+TLS_PID=""
 STEP=0
 
 log() { printf '[install-e2e] %s\n' "$*"; }
@@ -40,6 +41,9 @@ log() { printf '[install-e2e] %s\n' "$*"; }
 cleanup() {
     if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
         kill "$SERVER_PID" 2>/dev/null || true
+    fi
+    if [ -n "$TLS_PID" ] && kill -0 "$TLS_PID" 2>/dev/null; then
+        kill "$TLS_PID" 2>/dev/null || true
     fi
     rm -rf "$WORK"
 }
@@ -236,6 +240,58 @@ install 1 --base-url "$REL" --dir "$WORK/not there/../x"
 expect_output "write it without '.' and '..'"
 install 1 --frobnicate
 expect_output "unknown option"
+
+# The HTTPS download options must be ones this machine's curl and wget accept: nothing
+# listens on port 1, so the download fails, but not because of an option.
+for tool in curl wget; do
+    if command -v "$tool" >/dev/null 2>&1; then
+        STEP=$((STEP + 1))
+        HOME="$WORK/home" APPLOGGER_DOWNLOADER=$tool sh "$INSTALLER" --base-url "https://127.0.0.1:1" \
+            --dir "$WORK/never/applogger" --bin-dir "$WORK/never/bin" >"$WORK/last-output.txt" 2>&1 \
+            && fail "step $STEP: a download from a closed port succeeded"
+        expect_output "could not download https://127.0.0.1:1/latest/download/SHA256SUMS"
+        if grep -Eiq 'unknown option|is unknown|unrecognized option|invalid option|usage:' "$WORK/last-output.txt"; then
+            fail "step $STEP: $tool rejected an option of the HTTPS download"
+        fi
+    fi
+done
+
+# An 'insecure' line in ~/.curlrc must not switch certificate checks off for the download:
+# a server whose certificate nobody signed is refused even then.
+if command -v curl >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
+    TLS="$WORK/tls"
+    TLS_PORT=$((PORT + 2))
+    mkdir -p "$TLS" "$WORK/curlrc home"
+    echo "insecure" >"$WORK/curlrc home/.curlrc"
+    if openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TLS/key.pem" -out "$TLS/cert.pem" -days 1 \
+        -subj "/CN=127.0.0.1" >/dev/null 2>&1; then
+        (cd "$REL" && exec openssl s_server -accept "$TLS_PORT" -cert "$TLS/cert.pem" -key "$TLS/key.pem" \
+            -WWW >/dev/null 2>&1) &
+        TLS_PID=$!
+        i=0
+        # with that ~/.curlrc, plain curl does trust the server: the test is set up right
+        until HOME="$WORK/curlrc home" curl -fsS -o /dev/null \
+            "https://127.0.0.1:$TLS_PORT/latest/download/SHA256SUMS" 2>/dev/null; do
+            i=$((i + 1))
+            if [ "$i" -gt 50 ] || ! kill -0 "$TLS_PID" 2>/dev/null; then
+                fail "the local HTTPS server with a self-signed certificate did not start on port $TLS_PORT"
+            fi
+            sleep 0.2
+        done
+        STEP=$((STEP + 1))
+        HOME="$WORK/curlrc home" APPLOGGER_DOWNLOADER=curl sh "$INSTALLER" \
+            --base-url "https://127.0.0.1:$TLS_PORT" --dir "$WORK/never/applogger" --bin-dir "$WORK/never/bin" \
+            >"$WORK/last-output.txt" 2>&1 \
+            && fail "step $STEP: installed from a server with an untrusted certificate because ~/.curlrc says 'insecure'"
+        expect_output "could not download"
+        [ ! -e "$WORK/never/applogger" ] || fail "step $STEP: something was installed from the untrusted server"
+        kill "$TLS_PID" 2>/dev/null || true
+        TLS_PID=""
+        log "ok: 'insecure' in ~/.curlrc does not switch certificate checks off"
+    else
+        log "skipped: untrusted-certificate test (could not create a certificate)"
+    fi
+fi
 install 0 --help
 expect_output "Usage: install.sh"
 
