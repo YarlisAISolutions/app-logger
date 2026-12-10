@@ -16,6 +16,7 @@ applogger tail <source> --config /path/to/applogger.conf --lines 20   # what doe
 - [Content](#content)
 - [HTTP and the dashboard](#http-and-the-dashboard)
 - [Background services](#background-services)
+- [Installing](#installing)
 - [Downloads on macOS and Windows](#downloads-on-macos-and-windows)
 - [Questions](#questions)
 - [Reporting a problem](#reporting-a-problem)
@@ -182,9 +183,36 @@ must be no `w` for group (unless the group is `root`, or `admin` on macOS) or ot
 
 More in [SERVICES.md](SERVICES.md#troubleshooting).
 
+## Installing
+
+Problems with the one-line installers (`install.sh`, `install.ps1`).
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `applogger: command not found` after installing (macOS, Linux) | `~/.local/bin` is not on your `PATH`. The installer never edits shell start-up files. | Add the line the installer printed (`export PATH="$HOME/.local/bin:$PATH"`) to `~/.zshrc`, `~/.bashrc` or `~/.profile` and open a new terminal, or run it by its full path. |
+| `applogger` is not recognised in another window (Windows) | Terminals that were already open keep their old `PATH`. | Open a new terminal. |
+| `could not download …/SHA256SUMS` | No release yet, a pinned version that does not exist, no network, or a proxy. | Check the [releases page](https://github.com/YarlisAISolutions/app-logger/releases). Behind a proxy set `https_proxy`. Or download the archive yourself and use `--archive FILE` / `-Archive FILE`. |
+| `checksum mismatch` | The download was cut short or changed on the way. | Run the installer again. If it repeats, do not install; report it. |
+| `this release has no build for …` | No bundled runtime for your OS or CPU. | Use the plain JAR with your own Java 17 or newer (README, "Plain JAR"). |
+| `this system uses musl libc (Alpine)` | The bundled Java runtime needs glibc. | `apk add openjdk17-jre-headless`, then run the plain JAR. |
+| `… exists and is not an App Logger installation` | The install directory holds something else. | Choose another directory with `--dir` / `-InstallDir`. |
+| `the downloaded App Logger does not run on this machine` | The bundled runtime cannot start here (very old OS, missing system library). | Nothing was changed. Use the plain JAR with your own Java. |
+| Windows: `App Logger in … is in use, so it cannot be replaced` | App Logger is running from that folder. | `applogger service stop`, or close the window that runs it, then run the installer again. |
+| Windows: `running scripts is disabled on this system` | You saved `install.ps1` and ran it as a file under a restricted execution policy. | Use the one-liner (`irm … \| iex`), or `powershell -ExecutionPolicy Bypass -File install.ps1`. |
+| `--setup needs a terminal` | The installer was run without one (CI, a script). | Run `applogger setup` yourself in a terminal, or write the config and use `applogger service install`. |
+| A system service refuses the files of a per-user install | A system service needs root-owned files. | Install system-wide as root: `… \| sudo sh -s -- --dir /opt/applogger --bin-dir /usr/local/bin`. |
+
+To remove App Logger: `applogger service uninstall` if a service is installed, then
+delete the install directory (`~/.local/share/applogger`, or
+`%LOCALAPPDATA%\Programs\AppLogger`) and the `~/.local/bin/applogger` link (Windows:
+remove the `bin` entry from your user `PATH`). `applogger skill uninstall` removes
+the agent skill.
+
 ## Downloads on macOS and Windows
 
-The release archives are **not** code-signed or notarised.
+The release archives are **not** code-signed or notarised. The one-line installers
+avoid the prompts below, because files fetched by `curl` or PowerShell are not
+marked as downloaded from the internet the way a browser download is.
 
 ### macOS: "cannot be opened" or "is damaged"
 

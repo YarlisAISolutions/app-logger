@@ -73,6 +73,7 @@ is passed to the test JVM when it is Java 22 or newer.
 ```
 out/
 ├─ classes/                 main classes + resources + version.properties
+│                            + the agent skill (com/yarlis/applogger/skill/)
 ├─ classes-22/              Java 22 overlay (JDK 22+ only)
 ├─ test-classes/
 ├─ applogger.jar            runs on any Java 17+: java -jar out/applogger.jar
@@ -91,6 +92,11 @@ out/
 `<os>` is `linux`, `macos` or `windows`; `<arch>` is `x64` or `arm64`. The
 archive is always built for the machine the build runs on: build on each
 platform to get each archive (CI does this).
+
+`compile` also copies the agent skill from `skills/app-logger` into the classes
+directory (`com/yarlis/applogger/skill/app-logger/…`) and writes an `index.txt`
+that lists its files, so `applogger skill install` can write the skill without a
+network. A missing `skills/app-logger/SKILL.md` fails the build.
 
 Before linking, `dist` runs `jdeps --print-module-deps` on the JAR and fails if
 the code needs a JDK module outside the three in the runtime. On JDKs without a
@@ -151,6 +157,28 @@ The service end-to-end scripts (`ci/e2e-service.sh`, `ci/e2e-service.ps1`)
 install, exercise and remove the real OS service; they need root/admin rights
 for `system` scope.
 
+The installer end-to-end scripts test `install.sh` and `install.ps1` against the
+archive you just built:
+
+```sh
+ci/e2e-install.sh out/dist/applogger-0.1.0-linux-x64
+```
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ci\e2e-install.ps1 -DistDir out\dist\applogger-0.1.0-windows-x64
+```
+
+They build a copy of the release layout in a temporary directory
+(`latest/download/SHA256SUMS`, `download/v<version>/…`) and install from it into
+temporary directories with a space in the path: from the local copy, over HTTP
+(served by the JDK's `jwebserver` on port 18791, `INSTALL_E2E_PORT` to change; with
+curl and with wget where present), piped like the documented one-liner, and offline
+from the archive. They also check an upgrade, a pinned version, and that a missing
+release, a damaged download, a hostile `SHA256SUMS` and a foreign directory change
+nothing. The Windows script also checks that a running App Logger is not replaced
+and, on CI only, the user `PATH` update. Nothing outside the temporary directory is
+touched (on CI the Windows script restores the user `PATH`).
+
 ## Docker
 
 ```sh
@@ -174,9 +202,10 @@ dispatch:
 
 | Job | What |
 |---|---|
-| `build` | Linux x64/arm64, macOS arm64/x64, Windows x64/arm64: `java build/Build.java all dist`, smoke test, service end-to-end tests (system and user scope; on Windows native service, Task Scheduler and user), uploads the archive as `applogger-<os>-<arch>` |
+| `build` | Linux x64/arm64, macOS arm64/x64, Windows x64/arm64: `java build/Build.java all dist`, smoke test, installer end-to-end test (on Windows under PowerShell 5.1 and 7), service end-to-end tests (system and user scope; on Windows native service, Task Scheduler and user), uploads the archive as `applogger-<os>-<arch>` |
 | `compat` | Linux/Windows/macOS × Java 17 and 21: builds with 25, runs the tests on the older Java |
 | `docker` | builds the image, runs it against a mounted log, checks health, auth and the source text |
+| `lint` | `shellcheck` on `install.sh` and the launcher as POSIX `sh`, and on the `ci/*.sh` scripts |
 | `ci-ok` | succeeds only if all of the above did; use it as the single required check |
 
 Builds use Eclipse Temurin 25, except Windows on Arm, which uses Azul Zulu 25
@@ -184,7 +213,8 @@ because Temurin publishes no Windows aarch64 JDK 25.
 
 ## Releasing
 
-1. Set the new version in `VERSION` (e.g. `0.2.0`, or `0.2.0-rc.1` for a pre-release) and merge it to `main`.
+1. Set the new version in `VERSION` (e.g. `0.2.0`, or `0.2.0-rc.1` for a pre-release) and in
+   `.claude-plugin/plugin.json` (a test fails when they differ), and merge it to `main`.
 2. Tag that commit and push the tag:
 
    ```sh
@@ -195,10 +225,16 @@ because Temurin publishes no Windows aarch64 JDK 25.
 `.github/workflows/release.yml` then checks that the tagged commit is on `main`
 and that the tag matches `VERSION`,
 builds and smoke-tests the six archives (with `SOURCE_DATE_EPOCH` set to the
-commit time), and creates the GitHub Release with the archives, their `.sha256`
+commit time), runs the installer end-to-end test on each, and creates the GitHub Release with the archives, their `.sha256`
 files, a combined `SHA256SUMS` and the plain `applogger-<version>.jar` (runs on
 any Java 17+). Versions containing `-` are published as pre-releases. Release
 notes are generated from the merged pull requests.
+
+The one-line installers read `SHA256SUMS` of the latest release to learn the version
+and the checksum, so the archive names and that file must keep their form
+(`applogger-<version>-<os>-<arch>.tar.gz|.zip`, `<sha256>  <name>` per line). A
+pre-release is not "latest": the installers get it only with `--version`.
+After publishing, run each one-liner once on a real machine.
 
 ## Verify a release
 

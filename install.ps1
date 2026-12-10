@@ -160,6 +160,20 @@
         }
         if (Test-Path -LiteralPath (Join-Path $installDir 'lib\applogger.jar') -PathType Leaf) {
             $upgrade = $true
+            # A running App Logger keeps these two files open. Find out now, before anything is
+            # downloaded or touched: Windows cannot replace files that are in use.
+            foreach ($held in @('lib\applogger.jar', 'runtime\lib\modules')) {
+                $heldPath = Join-Path $installDir $held
+                if (Test-Path -LiteralPath $heldPath -PathType Leaf) {
+                    try {
+                        $probe = [System.IO.File]::Open($heldPath, [System.IO.FileMode]::Open,
+                            [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+                        $probe.Close()
+                    } catch {
+                        throw "applogger install: App Logger in $installDir is in use, so it cannot be replaced.`n  Stop it first ('applogger service stop', or close the window that runs it), then run the installer again."
+                    }
+                }
+            }
         } elseif (@(Get-ChildItem -LiteralPath $installDir -Force).Count -gt 0) {
             throw "applogger install: $installDir exists and is not an App Logger installation; choose another -InstallDir"
         }
@@ -325,23 +339,26 @@
                 New-Item -ItemType Directory -Path (Split-Path -Parent $newConf) -Force | Out-Null
                 Copy-Item -LiteralPath $oldConf -Destination $newConf
             }
+            # Directory.Move is a plain rename: it either happens completely or not at all.
+            # (Move-Item falls back to copying and deleting file by file when the rename is
+            # refused, which would take a running installation apart.)
             $old = Join-Path $stage 'previous'
             try {
-                Move-Item -LiteralPath $installDir -Destination $old
+                [System.IO.Directory]::Move($installDir, $old)
             } catch {
                 throw "applogger install: App Logger in $installDir is in use, so it cannot be replaced.`n  Stop it first ('applogger service stop', or close the window that runs it), then run the installer again.`n  $($_.Exception.Message)"
             }
             try {
-                Move-Item -LiteralPath $new -Destination $installDir
+                [System.IO.Directory]::Move($new, $installDir)
             } catch {
-                Move-Item -LiteralPath $old -Destination $installDir
+                [System.IO.Directory]::Move($old, $installDir)
                 throw "applogger install: could not move the new version into $installDir; the previous version is still there.`n  $($_.Exception.Message)"
             }
         } else {
             if (Test-Path -LiteralPath $installDir) {
-                Remove-Item -LiteralPath $installDir
+                [System.IO.Directory]::Delete($installDir)   # empty: checked above; fails if it is not
             }
-            Move-Item -LiteralPath $new -Destination $installDir
+            [System.IO.Directory]::Move($new, $installDir)
         }
     } finally {
         if ($stage -and (Test-Path -LiteralPath $stage)) {

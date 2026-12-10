@@ -106,6 +106,7 @@ function Expect-Output([string] $Text) {
 # The launcher runs the bundled runtime and reports the version; nothing is left behind.
 function Assert-Installed([string] $Dir) {
     $bat = Join-Path $Dir 'bin\applogger.bat'
+    if (-not (Test-Path -LiteralPath $bat -PathType Leaf)) { Fail "step $($script:step): no bin\applogger.bat in $Dir" }
     if (-not (Test-Path -LiteralPath (Join-Path $Dir 'lib\applogger.jar'))) { Fail "step $($script:step): no lib\applogger.jar in $Dir" }
     if (-not (Test-Path -LiteralPath (Join-Path $Dir 'runtime\bin\java.exe'))) { Fail "step $($script:step): no bundled runtime in $Dir" }
     $out = & $bat version
