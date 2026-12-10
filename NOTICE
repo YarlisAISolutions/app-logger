@@ -1,0 +1,10 @@
+App Logger
+Copyright 2026 Sireesh Yarlagadda (Yarlis AI Solutions)
+
+This product is licensed under the Apache License, Version 2.0.
+It has no third-party runtime, build or test dependencies.
+
+Release archives bundle an OpenJDK runtime image built with jlink from
+Eclipse Temurin (Azul Zulu for Windows on Arm). OpenJDK is licensed under the
+GNU General Public License, version 2, with the Classpath Exception. Its
+licence files are included in each archive under runtime/legal/.
