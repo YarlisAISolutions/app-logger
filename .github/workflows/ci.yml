@@ -1,0 +1,267 @@
+# App Logger CI: build, unit tests, bundled-runtime distribution, smoke test and
+# service end-to-end tests on six platforms; Java 17/21 compatibility; Docker image.
+# A JDK is the only build tool: every step runs `java build/Build.java …`.
+# Third-party policy: only official GitHub `actions/*` actions are used, each pinned
+# to a full commit SHA (the organisation requires it) with the release tag in a
+# trailing comment. Expressions are never pasted into `run:`
+# scripts except constant `matrix.*`/`github.*` values; step outputs go through `env:`.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.artifact }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: applogger-linux-x64
+            distribution: temurin
+          - os: ubuntu-24.04-arm
+            artifact: applogger-linux-arm64
+            distribution: temurin
+          - os: macos-latest
+            artifact: applogger-macos-arm64
+            distribution: temurin
+          - os: macos-15-intel
+            artifact: applogger-macos-x64
+            distribution: temurin
+          - os: windows-latest
+            artifact: applogger-windows-x64
+            distribution: temurin
+          # Temurin publishes no Windows aarch64 build of JDK 25 (the Adoptium API returns
+          # none), so Windows on Arm uses Azul Zulu 25, which setup-java supports for aarch64.
+          - os: windows-11-arm
+            artifact: applogger-windows-arm64
+            distribution: zulu
+    env:
+      APPLOGGER_DIAG_DIR: ${{ github.workspace }}/out/diagnostics
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: ${{ matrix.distribution }}
+          java-version: '25'
+
+      - name: Build, test and package
+        run: java build/Build.java all dist
+
+      - name: Locate distribution
+        id: dist
+        shell: bash
+        run: |
+          dir=$(find out/dist -mindepth 1 -maxdepth 1 -type d -name 'applogger-*' | head -n 1)
+          if [ -z "$dir" ]; then echo "no distribution directory in out/dist" >&2; exit 1; fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "Distribution: $dir"
+
+      # ---- Linux / macOS ----------------------------------------------------------
+      - name: Smoke test
+        if: runner.os != 'Windows'
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: bash ci/smoke.sh "$DIST_DIR"
+
+      - name: Service end-to-end (system)
+        if: runner.os != 'Windows'
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: bash ci/e2e-service.sh "$DIST_DIR" system
+
+      - name: Service end-to-end (user)
+        if: runner.os != 'Windows'
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: bash ci/e2e-service.sh "$DIST_DIR" user
+
+      # ---- Windows (smoke on Windows PowerShell 5.1 to prove compatibility) --------
+      - name: Smoke test
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: ./ci/smoke.ps1 -DistDir "$env:DIST_DIR"
+
+      - name: Service end-to-end (system, native Windows service)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: ./ci/e2e-service.ps1 -DistDir "$env:DIST_DIR" -Scope system -Mode native
+
+      - name: Service end-to-end (system, Task Scheduler)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: ./ci/e2e-service.ps1 -DistDir "$env:DIST_DIR" -Scope system -Mode task
+
+      - name: Service end-to-end (user)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: ./ci/e2e-service.ps1 -DistDir "$env:DIST_DIR" -Scope user
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            out/dist/*.tar.gz
+            out/dist/*.zip
+            out/dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-${{ matrix.artifact }}
+          path: out/diagnostics/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  compat:
+    name: compat (${{ matrix.os }}, Java ${{ matrix.java }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        java: ['17', '21']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 25 is listed last so it is the default `java`; the older JDK runs the tests.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            ${{ matrix.java }}
+            25
+
+      - name: Build with Java 25, test on Java ${{ matrix.java }}
+        shell: bash
+        env:
+          MAJOR: ${{ matrix.java }}
+        run: |
+          major="$MAJOR"
+          home=''
+          # setup-java exports JAVA_HOME_<major>_<ARCH>: X64 on Intel runners, ARM64 on Arm.
+          for arch in X64 ARM64 AARCH64; do
+            var="JAVA_HOME_${major}_${arch}"
+            if [ -n "${!var:-}" ]; then home=${!var}; break; fi
+          done
+          if [ -z "$home" ]; then
+            echo "JAVA_HOME_${major}_<ARCH> is not set; environment:" >&2
+            env | grep '^JAVA_HOME' >&2 || true
+            exit 1
+          fi
+          java -version
+          java build/Build.java clean test --test-java "$home"
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --build-arg GITHUB_SHA="$GITHUB_SHA" -t applogger:ci .
+
+      - name: Run container against a mounted log
+        shell: bash
+        run: |
+          set -euo pipefail
+          token='ci-docker-token-0123456789'
+          data=$(mktemp -d)
+          for i in 1 2 3 4 5 6 7 8 9 10; do echo "docker line $i"; done > "$data/app.log"
+          cat > "$data/applogger.conf" <<CONF
+          [server]
+          host = 0.0.0.0
+          port = 8765
+          token = $token
+
+          [source:app]
+          path = /data/app.log
+          interval = 1s
+          lines = 5
+          CONF
+          chmod -R a+rX "$data"
+          docker run -d --name applogger-ci -p 127.0.0.1:18765:8765 \
+            -v "$data:/data:ro" \
+            -v "$data/applogger.conf:/etc/applogger/applogger.conf:ro" \
+            applogger:ci
+
+          dump() { docker logs applogger-ci || true; docker inspect applogger-ci --format '{{json .State}}' || true; }
+          trap 'status=$?; if [ $status -ne 0 ]; then dump; fi; docker rm -f applogger-ci >/dev/null 2>&1 || true' EXIT
+
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18765/api/v1/health; then echo; break; fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:18765/api/v1/health | grep -q '"UP"'
+
+          # The source endpoints need the token when the server listens on all interfaces.
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18765/api/v1/sources/app/text)
+          [ "$code" = 401 ] || { echo "expected 401 without a token, got $code" >&2; exit 1; }
+
+          expected=$(printf 'docker line %s\n' 6 7 8 9 10)
+          ok=no
+          for _ in $(seq 1 20); do
+            got=$(curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:18765/api/v1/sources/app/text || true)
+            if [ "$got" = "$expected" ]; then ok=yes; break; fi
+            sleep 0.5
+          done
+          [ "$ok" = yes ] || { echo "unexpected source text: $got" >&2; exit 1; }
+          echo "source text OK"
+
+          # The image's HEALTHCHECK must turn healthy.
+          for _ in $(seq 1 45); do
+            health=$(docker inspect applogger-ci --format '{{.State.Health.Status}}')
+            if [ "$health" = healthy ]; then break; fi
+            sleep 2
+          done
+          [ "$health" = healthy ] || { echo "container health is '$health'" >&2; exit 1; }
+          echo "container healthy"
+
+  # Single required check for branch protection.
+  ci-ok:
+    if: always()
+    needs: [build, compat, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then echo "a required job did not succeed" >&2; exit 1; fi
+          done

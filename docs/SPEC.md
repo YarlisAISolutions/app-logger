@@ -1,0 +1,623 @@
+# App Logger — Engineering Specification (v0.1)
+
+> Status: **authoritative contract** for v0.1. Every module is built against this
+> document. If something here is wrong, change the spec first, then the code.
+
+## 1. Product
+
+**App Logger** tails the last *N* lines of any application's log files on a
+schedule and serves them over HTTP. It runs on any OS that runs Java, in the
+foreground or as an always-on background service, and has **zero third-party
+dependencies** — at runtime, at build time and in tests. A JDK is the only tool.
+
+| | |
+|---|---|
+| Name | App Logger |
+| Command | `applogger` |
+| Repo | `YarlisAISolutions/app-logger` |
+| Java package | `com.yarlis.applogger` |
+| License | Apache-2.0 |
+| Baseline | Java 17 (plain JAR). Release archives bundle a jlink runtime (Java 25). |
+| Default port | `8765`, bound to `127.0.0.1` |
+
+### Hard rules
+
+1. **No third-party libraries.** Only `java.base`, `jdk.httpserver`, `jdk.charsets`.
+   No Maven, Gradle, JUnit, logging frameworks, JSON libraries. Nothing is downloaded.
+2. **Main sources compile with `javac --release 17`.** Records, text blocks, switch
+   expressions and `instanceof` patterns are fine. No preview features.
+3. **Cross-platform by construction.** Never hard-code a path separator or line
+   separator. Windows paths containing backslashes and spaces must work everywhere.
+4. **Secure by default.** Loopback bind, no anonymous access on other interfaces,
+   HTTP clients can never choose a filesystem path.
+5. **Bounded resources.** Never read a whole log file. Cap bytes scanned, line
+   length, lines per source and number of sources.
+
+## 2. Repository layout and ownership
+
+```text
+app-logger/
+├─ VERSION                               single line, e.g. 0.1.0
+├─ build/Build.java                      JDK-only build (DevOps)
+├─ src/main/java/com/yarlis/applogger/
+│   ├─ App.java                          application lifecycle (Core)
+│   ├─ Version.java                      (Lead — done)
+│   ├─ cli/                              Main + commands (Core)
+│   ├─ config/                           config model + parser (Core)
+│   ├─ tail/                             tail reader + glob (Core)
+│   ├─ scan/                             scheduler + snapshots (Core)
+│   ├─ http/                             HTTP server + JSON API (Core)
+│   ├─ util/                             Log, Platform (Lead — done); Json etc. (Core)
+│   └─ service/                          OS service management (Platform)
+│       └─ windows/NativeServiceHost     base stub (Lead — done)
+├─ src/main/java22/…/service/windows/NativeServiceHost.java   FFM overlay (Lead)
+├─ src/main/resources/com/yarlis/applogger/web/   dashboard assets (Designer)
+├─ src/test/java/com/yarlis/applogger/
+│   ├─ testkit/                          Test, Assert, Assume, Temp, TestMain (Lead — done)
+│   └─ …/*Test.java                      tests, same package as the code under test
+├─ src/dist/bin/applogger, applogger.bat launchers (DevOps)
+├─ src/dist/conf/applogger.conf.example  annotated example config (Core)
+├─ ci/                                   smoke + service e2e scripts (DevOps, Platform)
+├─ brand/                                logo, palette, brand guide (Designer)
+├─ docs/                                 SPEC.md, RESEARCH.md, guides
+└─ .github/workflows/                    ci.yml, release.yml (DevOps)
+```
+
+**Only edit files you own.** If you need a change in someone else's area, note it
+in your final report instead of editing.
+
+When compiling by hand, write class files to a private directory such as
+`/tmp/<role>-out`, never into the repository, so parallel work does not collide.
+
+```text
+# compile main + tests by hand and run the tests
+javac --release 17 -Xlint:all -d /tmp/<role>-out/classes $(find src/main/java -name '*.java')
+cp -r src/main/resources/. /tmp/<role>-out/classes/
+javac --release 17 -cp /tmp/<role>-out/classes -d /tmp/<role>-out/test $(find src/test/java -name '*.java')
+java -cp /tmp/<role>-out/classes:/tmp/<role>-out/test com.yarlis.applogger.testkit.TestMain [substring-filter]
+```
+
+## 3. Configuration file
+
+File name `applogger.conf`. INI-like, parsed by our own parser (not
+`java.util.Properties`, because backslashes in Windows paths must be literal).
+
+```ini
+# App Logger configuration
+
+[server]
+host = 127.0.0.1
+port = 8765
+token =
+allow-anonymous = false
+dashboard = true
+cors-origin =
+
+[defaults]
+lines = 200
+interval = 2m
+charset = UTF-8
+max-line-length = 8192
+max-scan-bytes = 16MB
+match = newest
+max-files = 10
+follow-symlinks = false
+
+[log]
+level = info
+file =
+max-size = 5MB
+keep = 3
+
+[source:tomcat]
+label = Tomcat (catalina)
+path = C:\Program Files\Apache\Tomcat 10\logs\catalina.*.log
+lines = 500
+interval = 1m
+include = ERROR|WARN|Exception
+exclude = HealthCheck
+```
+
+### Syntax
+
+- UTF-8 text. A leading BOM is ignored. Lines end with `\n` or `\r\n`.
+- Blank lines and lines whose first non-blank character is `#` or `;` are ignored.
+  **There are no inline comments** — `#` inside a value is part of the value.
+- `[section]` starts a section. Section names are case-insensitive, except the
+  source name in `[source:<name>]`, which is case-sensitive.
+- `key = value`: split at the **first** `=`; key and value are trimmed. Keys are
+  case-insensitive. Backslashes are literal. No quoting, no escapes, no line
+  continuation. An empty value means "not set".
+- `${NAME}` expands to environment variable `NAME`, else system property `NAME`.
+  `${NAME:-fallback}` uses the fallback when unset. An unset variable without a
+  fallback is a config error. `$$` is a literal `$`. Expansion applies to values only.
+- A value that starts with `~/` or `~\` (or is exactly `~`) has `~` replaced by the
+  user's home directory — for `path` and `[log] file` only.
+- Unknown sections or keys, duplicate keys in a section, and duplicate source names
+  are config errors (reported with file name and line number). Fail fast, never guess.
+- The file must be valid UTF-8 and at most 1 MB.
+- `applogger setup` and `applogger init` write the file owner-only (mode `600`) on
+  POSIX file systems and refuse to write through a symbolic link. On Windows the file
+  inherits the folder's ACL.
+
+### Keys
+
+| Section | Key | Type | Default | Notes |
+|---|---|---|---|---|
+| `server` | `host` | string | `127.0.0.1` | Bind address. `0.0.0.0` / `::` for all interfaces. |
+| | `port` | int 0–65535 | `8765` | `0` = ephemeral (tests). |
+| | `token` | string | — | Shared secret: 8–256 printable ASCII characters without spaces (0x21–0x7E). |
+| | `allow-anonymous` | bool | `false` | Must be `true` to bind a non-loopback host without a token. |
+| | `dashboard` | bool | `true` | Serve the web UI at `/`. |
+| | `cors-origin` | string | — | If set, sent as `Access-Control-Allow-Origin`. Requires `token` (config error otherwise). |
+| `defaults` | `lines` | int 1–10000 | `200` | Last *N* lines per file. |
+| | `interval` | duration | `2m` | Scan period. Min `200ms`, max `24h`. |
+| | `charset` | charset name | `UTF-8` | Must be supported by the JVM. |
+| | `max-line-length` | int 64–1048576 | `8192` | Characters; longer lines are cut and end with `…`. |
+| | `max-scan-bytes` | size | `16MB` | Max bytes read from the end of one file per scan. `4KB`–`1GB`. |
+| | `match` | `newest`\|`all` | `newest` | For glob paths: tail the most recently modified match, or all matches. |
+| | `max-files` | int 1–50 | `10` | With `match = all`: newest N matches. |
+| | `follow-symlinks` | bool | `false` | Tail a file whose final path component is a symbolic link. See §4. |
+| `log` | `level` | `debug`\|`info`\|`warn`\|`error` | `info` | App Logger's own log. |
+| | `file` | path | — | Unset: stderr only. |
+| | `max-size` | size | `5MB` | Rotate when exceeded. Min `1KB`. |
+| | `keep` | int 0–20 | `3` | Rotated files kept. |
+| `source:<name>` | `path` | path or glob | **required** | |
+| | `label` | string | name | Display name. |
+| | `lines`, `interval`, `charset`, `max-line-length`, `max-scan-bytes`, `match`, `max-files`, `follow-symlinks` | | from `[defaults]` | Per-source override. |
+| | `include` | regex | — | Keep only lines where the regex **finds** a match. |
+| | `exclude` | regex | — | Drop lines where the regex finds a match. Applied after `include`. |
+
+- Source name: `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. At least 1 and at most 100 sources.
+- Durations: `<number><unit>` with unit `ms`, `s`, `m`, `h`, `d`; a bare number is seconds.
+- Sizes: `<number>` bytes or with `B`, `KB`, `MB`, `GB` (powers of 1024), case-insensitive.
+- Booleans: `true/false/yes/no/on/off/1/0`, case-insensitive.
+- Relative `path` values resolve against the config file's directory.
+- `include`/`exclude` run on untrusted text with a time budget (see §4).
+
+### Config file lookup (first that exists)
+
+1. `--config <file>`
+2. env `APPLOGGER_CONFIG`
+3. `./applogger.conf`
+4. `Platform.dirs().userConfig()/applogger.conf`
+5. `Platform.dirs().systemConfig()/applogger.conf`
+6. `<appHome>/conf/applogger.conf` (when running from a release archive)
+
+`--config` and `APPLOGGER_CONFIG` accept a leading `~`; a file they name is used even
+if it does not exist (so the error says "file not found"). Service commands for
+**system scope** use only 1, 2, 5 and 6 — never `./applogger.conf` or the user config
+directory, because the service runs as root/LocalSystem (§8).
+
+## 4. Tailing
+
+### Paths and globs
+
+A `path` is a glob if it contains any of `* ? [ {`. Otherwise it is a literal file.
+
+- Own glob implementation (no `FileSystem.getPathMatcher`, whose syntax differs on
+  Windows). Matching is done on a **normalised, `/`-separated** path string.
+- Both `/` and `\` are accepted as separators in the configured pattern on every OS.
+- `*` matches within one path segment, `?` one character, `**` any number of
+  segments, `[abc]`/`[a-z]`/`[!a]` character classes, `{a,b}` alternatives.
+- The fixed prefix up to the last separator before the first glob character is the
+  base directory; walk at most 8 levels below it and at most 100,000 entries; never
+  enter symlinked directories below the base. The base directory itself may be (or
+  pass through) a symbolic link; it is resolved first.
+- Case-insensitive matching on Windows, case-sensitive elsewhere.
+- Only regular files match. A match that is a symbolic link is skipped unless
+  `follow-symlinks = true`. `match = newest` → the single match with the latest
+  modification time (ties: lexicographically greatest path). `match = all` → the
+  `max-files` newest matches, ordered newest first. A match that disappears during
+  the walk is skipped; a match whose modification time cannot be read (for example
+  permission denied) is kept and ranks oldest, so it never hides readable matches
+  and reports its own per-file error when it is read.
+
+### Symbolic links — `follow-symlinks`
+
+Default `false`. Whoever can write a tailed directory decides which names exist in it;
+if App Logger followed links, a service running as root would serve any file that
+person links to (for example `/etc/shadow`). With `false`:
+
+- a literal `path` whose final component is a symbolic link is a source `error`:
+  `<path> is a symbolic link; set follow-symlinks = true for this source if you trust it`;
+- symlinked glob matches are skipped;
+- the file is opened with `NOFOLLOW_LINKS` and re-checked after opening, so a link
+  swapped in between resolution and open is refused too.
+
+Directories in the path above the file (and a glob's base directory) may be links
+either way. With `true`, links to regular files are read.
+
+### Reading the last N lines — `TailReader`
+
+- Open with `FileChannel.open(path, READ)` (on Windows this shares read/write/delete,
+  so the application being tailed can still write and rotate). **Never** use
+  `RandomAccessFile` or `FileInputStream`.
+- Read **backwards** from EOF in 64 KiB chunks until N lines are collected, the
+  start of file is reached, or `max-scan-bytes` have been read.
+- Line terminator is `\n`; a trailing `\r` is stripped. A final line without a
+  terminator counts as a line. A trailing terminator at EOF does not create an
+  empty last line. Interior empty lines are kept.
+- If the scan limit is hit before N lines were found, the partial oldest line is
+  discarded and the result is flagged `truncated = true`.
+- `include`/`exclude` are applied while scanning backwards, so "last 100 ERROR
+  lines" keeps scanning until 100 matches (bounded by `max-scan-bytes`).
+- Decode each line with the source charset; malformed input is **replaced**, never
+  thrown. Lines longer than `max-line-length` characters are cut and get a trailing `…`.
+- Byte-wise `\n` splitting is only valid for ASCII-compatible charsets. For
+  `UTF-16*` / `UTF-32*` charsets use the slow path: decode a window from the end
+  (aligned to the code-unit size) that starts at 256 KiB and grows ×4 only while more
+  lines are needed, up to `min(size, max-scan-bytes, 64 MB)`, then split. `UTF-16` /
+  `UTF-32` without a byte order read the BOM. A file containing only a BOM has no lines.
+- `include`/`exclude` share a budget of **2 s of matching per file per scan**. When it
+  is used up, the scan fails with `include/exclude took too long on a line; simplify
+  the pattern (avoid several .* and nested repetition)` (a `StackOverflowError` in the
+  regex engine is reported the same way).
+- The file can change while being read. Capture `size` once at open; never read
+  past it; tolerate short reads and a file that shrank (treat as truncated → re-read
+  from the new end). Rotation needs no special handling because every scan re-resolves
+  the path and re-opens the file.
+- Results are ordered oldest → newest.
+
+## 5. Scanning
+
+- `Scanner` owns a small daemon `ScheduledExecutorService`. Each source is scheduled
+  with `scheduleWithFixedDelay(scan, 0, interval)`; the first scan runs immediately.
+- A scan resolves the path, reads each matched file, and publishes an immutable
+  `SourceSnapshot` through an `AtomicReference`. HTTP handlers only read snapshots.
+- Each scan body runs on a fresh daemon thread (`applogger-scan-worker-N`); the
+  scheduler thread waits at most **30 s**. On timeout the worker is interrupted and
+  abandoned and the source becomes `error`: `scan timed out after 30 s (blocked
+  reading <path>)`. While that worker has not finished no new worker is started for the
+  source; scans report `previous scan is still blocked (reading <path>)` until it ends.
+  "Finished" means the scan body has returned, not that the thread has exited, so a
+  scan that starts right behind another is never refused. If a worker thread cannot be
+  started at all, that one scan is `error`: `could not start the scan worker: <reason>`,
+  and the next scan tries again.
+  Each source therefore holds at most one stuck thread.
+- `refresh` (HTTP `?refresh=true`) runs a scan synchronously under the per-source
+  lock. If a scan of that source is already running, the caller waits up to 3 s for
+  that scan's result instead of starting another; at most 4 callers wait per source,
+  further ones get the current snapshot immediately. Forced scans are limited
+  to one per source per second, counted from the **end** of the previous forced scan;
+  within that second the existing snapshot is returned. CLI `tail` scans once without
+  the scheduler.
+- A failing scan never kills the schedule: catch everything (any `Throwable`), publish
+  an `error` snapshot — never keep a stale `ok` — and log at WARN **once per state
+  change** (not on every interval).
+
+Source `status`: `pending` (not scanned yet) · `ok` · `missing` (file absent or glob
+has no match) · `error` (I/O or permission failure; `error` holds the message).
+
+## 6. HTTP API
+
+JDK `com.sun.net.httpserver.HttpServer`, one root context with our own router and
+a pool of 32 daemon worker threads (idle workers time out). Before the first server
+is created, these JDK properties are set unless the operator already set them:
+`sun.net.httpserver.maxReqTime=10` (a request must be fully received within 10 s),
+`sun.net.httpserver.maxRspTime=60` (a response must be read within 60 s),
+`sun.net.httpserver.idleInterval=10` (idle keep-alive connections closed after 10 s),
+`jdk.httpserver.maxConnections=512`. Request bodies are never read. Only `GET`,
+`HEAD` (and `OPTIONS` when CORS is configured) are allowed; anything else is `405`
+with an `Allow` header.
+
+Requests the JDK rejects before the handler runs (for example a malformed request
+line) get the JDK's own plain error page, without the headers listed below.
+
+| Route | Auth | Response |
+|---|---|---|
+| `GET /` , `/index.html` | no | Dashboard HTML (404 JSON if `dashboard = false`) |
+| `GET /assets/<file>` | no | Static file from classpath `/com/yarlis/applogger/web/<file>`; flat names only, `[A-Za-z0-9._-]+`; 404 if `dashboard = false`. Unknown names are truncated to 100 characters in the 404 message. |
+| `GET /favicon.ico` | no | 302 to `/assets/favicon.svg` |
+| `GET /api/v1/health` | no | `{"status":"UP","version":"0.1.0"}` |
+| `GET /api/v1/info` | yes | name, version, startedAt, uptimeSeconds, java, os, pid, configFile, sourceCount, authRequired |
+| `GET /api/v1/sources` | yes | `{"sources":[ summary… ]}` |
+| `GET /api/v1/sources/{name}` | yes | Full snapshot (JSON) |
+| `GET /api/v1/sources/{name}/text` | yes | `text/plain; charset=utf-8` |
+
+Query parameters for the two source routes:
+
+| Param | Meaning |
+|---|---|
+| `lines=<n>` | Return only the last *n* lines per file (1 … configured `lines`). |
+| `q=<text>` | Keep only lines containing `text`, case-insensitive substring (not a regex). Max 200 code points. Applied before `lines`. |
+| `refresh=true` | Scan now before answering (rate-limited, see §5). |
+| `format=text` | On the JSON route: same as `/text`. |
+
+Invalid parameter values → `400`.
+
+### JSON shapes
+
+Summary (in `/api/v1/sources`):
+
+```json
+{ "name": "tomcat", "label": "Tomcat (catalina)",
+  "path": "/opt/tomcat/logs/catalina.*.log",
+  "status": "ok", "error": null,
+  "scannedAt": "2026-12-09T23:40:00.120Z", "nextScanAt": "2026-12-09T23:41:00.120Z",
+  "scanDurationMs": 3, "intervalMs": 60000, "linesRequested": 500,
+  "fileCount": 1, "lineCount": 500 }
+```
+
+Full snapshot = summary fields plus:
+
+```json
+"files": [ {
+  "file": "/opt/tomcat/logs/catalina.2026-12-09.log",
+  "size": 123456, "modifiedAt": "2026-12-09T23:39:58Z",
+  "lineCount": 500, "truncated": false, "error": null,
+  "lines": [ "oldest line", "…", "newest line" ]
+} ]
+```
+
+- Timestamps are ISO-8601 UTC (`Instant.toString()`); unknown values are JSON `null`.
+- `lineCount` reflects the lines actually returned after `q`/`lines`.
+- Text format: lines joined with `\n`, trailing `\n`. With more than one file, each
+  block is preceded by `==> <file> <==` and blocks are separated by a blank line
+  (like `tail`). Control characters (C0 except TAB, DEL, C1) in lines, file names
+  and messages are replaced with U+FFFD, so log content cannot carry terminal escape
+  sequences; `applogger tail` does the same. A non-`ok` source returns a one-line
+  plain-text message: `pending` → `503` with `Retry-After: 1`, `missing` → `404`,
+  `error` → `500`.
+- Errors: `{"error":"<code>","message":"<human text>"}` with codes `bad_request` 400,
+  `unauthorized` 401, `forbidden` 403, `not_found` 404, `method_not_allowed` 405,
+  `internal_error` 500. On the JSON route a source with status `missing` or `error`
+  still answers `200` with its status and an empty `files` array.
+
+### Security
+
+- **Auth**: when `token` is set, every "yes" route requires
+  `Authorization: Bearer <token>` or header `X-AppLogger-Token: <token>`. Compare
+  with `MessageDigest.isEqual`. Failure → `401` + `WWW-Authenticate: Bearer`.
+  Tokens are never accepted in the query string and never logged.
+- **Bind guard**: a non-loopback `host` without a token is refused at startup unless
+  `allow-anonymous = true` (then log a WARN). In ad hoc mode (`run --file`) a
+  non-loopback `--host` always needs a token.
+- **Proxy guard**: when no token is configured, requests carrying `Forwarded`,
+  `X-Forwarded-For`, `X-Forwarded-Host` or `X-Real-IP` get `403`: `anonymous access is
+  only for direct local clients; set [server] token to use App Logger behind a proxy`.
+- **CORS** requires a token (config error otherwise).
+- **Host header check** (DNS-rebinding defence): when no token is configured and
+  the bind address is loopback, the `Host` header's hostname must be `localhost`,
+  `127.0.0.1`, `[::1]` or the configured `[server] host` value itself (so a server
+  bound to another loopback address such as `127.0.0.2` answers under that address)
+  — otherwise `403` with `Host header must be localhost, 127.0.0.1 or [::1]` (the
+  message also names the configured value when it is another one). The comparison is
+  textual; no name is ever resolved.
+- Headers on every response App Logger generates: `X-Content-Type-Options: nosniff`,
+  `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. Dashboard HTML adds
+  `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'` — so the
+  dashboard uses **no inline script or style**; everything lives in `/assets/`.
+- The router rejects any path containing `..`, `\`, `%2e`, `%2f`, `%5c` or a NUL.
+- Unknown source names → `404`. A source name is never used to build a file path.
+- All output is JSON-escaped by `util.Json`; control characters < 0x20 are
+  `\u00XX`-escaped; invalid surrogates are replaced with U+FFFD.
+
+## 7. CLI
+
+```text
+applogger [command] [options]
+
+  setup    [--config FILE]            Interactive first-run wizard
+  init     [--config FILE] [--force]  Write an annotated example config
+  run      [--config FILE] [--log-file FILE]
+           or ad hoc: --file PATH [--file PATH…] [--lines N] [--interval D]
+                      [--port P] [--host H] [--token T]
+  check    [--config FILE]            Validate config, resolve paths, print a table
+  tail     [--config FILE] <source> | --file PATH [--lines N]
+                                      Print the last lines once and exit
+  service  <install|uninstall|start|stop|restart|status|print> …   (see §8)
+  version                             Print version, Java, OS
+  help     [command]
+```
+
+- Entry point: `com.yarlis.applogger.cli.Main.main(String[])`. `Main` must also expose
+  `public static int execute(String[] args, InputStream in, PrintStream out, PrintStream err)`
+  that **never calls `System.exit`** (tests call it). `main` = `System.exit(execute(…))`,
+  except that `run` blocks until shutdown.
+- No arguments: if a config file is found → `run`; else if `System.console() != null`
+  → `setup`; else print help and return 2.
+- On Unix, standard output and error are always UTF-8 (independent of the locale).
+- `run` ad hoc: `--token` falls back to the environment variable `APPLOGGER_TOKEN`
+  (command-line arguments are visible to other local users). A non-loopback `--host`
+  without a token is a usage error. Bind failures distinguish "the port is already in
+  use" from an address that is not on this machine.
+- `help service` prints the full `service` help (owned by `ServiceCli`).
+- `OutOfMemoryError` → exit 1 with advice to lower `lines`/`max-scan-bytes` or raise
+  `-Xmx` through `APPLOGGER_JAVA_OPTS`.
+- Exit codes: `0` success · `1` runtime failure · `2` usage or config error.
+- `--help`/`-h` on any command prints that command's help; `--version`/`-V` = `version`.
+- Options accept `--name value` and `--name=value`.
+- `run` installs a shutdown hook that closes the `App`; logs
+  `App Logger <version> listening on http://<host>:<port>` once ready.
+- `service …` delegates to `com.yarlis.applogger.service.ServiceCli.run(List<String>, PrintStream out, PrintStream err)`.
+- `setup` asks: log file path(s) (+ name, lines, interval for each), HTTP port,
+  bind scope (this machine only / all interfaces → generates and prints a random
+  32-char token), where to save the config, then **run mode**: (1) run now in the
+  foreground, (2) install as a background service for this user, (3) install as a
+  system service (needs admin/sudo), (4) save only. Mode 2 calls `ServiceCli`.
+  The default save location is the user config directory, or the system config
+  directory when the wizard runs as root/elevated. Mode 3 calls `ServiceCli` only when
+  running as root/elevated; otherwise it saves the config and prints the exact
+  commands (copy the file to the system config directory owned by root, then
+  `service install --scope system`). All prompts read from the supplied `InputStream`
+  so the wizard is testable.
+- App Logger's own log (`util.Log`): when rotating the log file fails (on Windows
+  another program may hold it open), it keeps writing to the current file and retries
+  a minute later.
+
+### Application lifecycle contract (used by CLI, tests and the service host)
+
+```java
+package com.yarlis.applogger;
+
+public final class App implements AutoCloseable {
+    /** Load config, start scanner and HTTP server. Returns once listening. */
+    public static App start(java.nio.file.Path configFile) throws Exception;
+    public static App start(com.yarlis.applogger.config.Config config) throws Exception;
+    public int port();                 // actual bound port (useful when port = 0)
+    public void awaitTermination() throws InterruptedException;   // returns after close()
+    @Override public void close();     // idempotent, stops HTTP + scanner within ~2s
+}
+```
+
+`App.start` applies the `[log]` section via `Log.configure(level, file, maxSize, keep)`.
+
+## 8. Background service — package `com.yarlis.applogger.service`
+
+```text
+applogger service install   [--scope user|system] [--name NAME] [--config FILE] [--mode auto|native|task]
+                            [--run-as USER[:GROUP]] [--force] [--dry-run]
+applogger service uninstall [--scope …] [--name NAME]
+applogger service start|stop|restart|status [--scope …] [--name NAME]
+applogger service print     [--scope …] [--name NAME] [--config FILE] [--mode …] [--run-as …]   # change nothing
+```
+
+- Default scope `user`; default name `applogger`. `--mode` is Windows-only.
+- Service names: 1–32 characters, `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`.
+- `status` exit codes: `0` running, `3` stopped, `4` not installed, `1` unknown.
+- `--run-as USER[:GROUP]` (Linux/macOS, system scope only; `install` and `print`):
+  run the service as that account — systemd `User=`/`Group=`, launchd
+  `UserName`/`GroupName`. Default root. `install` prints a `Runs as:` line and a note
+  that the account must be able to read the config and every log.
+- **System-scope config lookup**: `--config`, `APPLOGGER_CONFIG`, the system config
+  directory, `<appHome>/conf` — never `./applogger.conf` or the user config directory.
+  A missing `APPLOGGER_CONFIG` file is an error.
+- **System-scope trust check (Linux/macOS)**: `install` refuses unless the Java
+  executable, the JAR, the config file and every parent directory are owned by root,
+  are not symbolic links, and are not writable by group (other than group 0, or
+  `admin` (gid 80) on macOS) or others (sticky root-owned directories such as `/tmp`
+  are accepted). The message lists each failing path with owner and mode. `--force`
+  installs anyway with a warning; `print` and `--dry-run` only warn. The definition
+  uses the real (symlink-free) paths.
+- **System-scope location warnings (Windows)**: warn when the Java runtime, JAR or
+  config is outside `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%SystemRoot%` (with an
+  `icacls` command to check), and when the config is under `%ProgramData%`, which Users
+  can read (with an `icacls … /inheritance:r /grant:r Administrators:F SYSTEM:F`
+  command). ACLs themselves are not inspected.
+- Helper programs are run by absolute path: `%SystemRoot%\System32\{sc,schtasks,whoami,cmd}.exe`,
+  Windows PowerShell under `System32\WindowsPowerShell\v1.0`, and `systemctl`,
+  `launchctl`, `id` from their standard locations.
+- `install` requires an existing config file; it is passed to the service as an
+  **absolute** path. Install is idempotent (re-install replaces the definition) and
+  also enables start-at-boot/login and starts the service now.
+- `system` scope needs root (Unix) or an elevated prompt (Windows); otherwise fail
+  with a clear message telling the user exactly what to run.
+- The service runs
+  `<java> <jvmArgs> -jar <appJar> run --config <abs config> [--log-file <file>]`
+  where `<java>` = `Platform.javaExecutable()`, `<appJar>` = `Platform.appJar()`,
+  `<jvmArgs>` = `Platform.defaultJvmArgs()`. Refuse to install when `appJar()` is
+  not a `.jar` file (running from a classes directory).
+
+| OS | Scope | Mechanism | Definition location |
+|---|---|---|---|
+| Linux | system | systemd unit (root, or `--run-as`) | `/etc/systemd/system/<name>.service` |
+| Linux | user | systemd user unit | `${XDG_CONFIG_HOME:-~/.config}/systemd/user/<name>.service` |
+| macOS | system | launchd LaunchDaemon (root, or `--run-as`) | `/Library/LaunchDaemons/com.yarlis.applogger[.<name>].plist` |
+| macOS | user | launchd LaunchAgent | `~/Library/LaunchAgents/com.yarlis.applogger[.<name>].plist` |
+| Windows | system | **native Windows service** (SCM) on Java 22+, else Task Scheduler `ONSTART` as SYSTEM | service `AppLogger[-<name>]` / task `\AppLogger\<name>` |
+| Windows | user | Task Scheduler `ONLOGON` for the current user | task `\AppLogger\<name>` |
+| other | — | not supported; `print` shows a generic `nohup` recipe | |
+
+The launchd label / Windows service name omit the suffix when the name is the
+default `applogger`.
+
+Design rules:
+
+- **Pure renderers** produce the definition text and are unit-tested on every OS:
+  `SystemdUnit.render(spec)`, `LaunchdPlist.render(spec)`, `WindowsTaskXml.render(spec)`,
+  `WindowsServiceScript.render(spec)`.
+- All external commands go through a `CommandRunner` interface (ProcessBuilder
+  implementation + a fake for tests) with a timeout and captured output.
+- systemd: `Restart=on-failure`, `RestartSec=5`, `NoNewPrivileges=true`,
+  `SuccessExitStatus=143` (the JVM's exit code on SIGTERM), `After=network.target`;
+  `WantedBy=multi-user.target` (system) or `default.target` (user).
+  `ProtectSystem=full` is set for **system scope only** — file-system namespacing
+  is not reliably available to user units. User scope prints the `loginctl
+  enable-linger` hint. Output goes to the journal.
+- launchd: `RunAtLoad`, `KeepAlive`, `ProcessType=Background`,
+  `StandardOutPath`/`StandardErrorPath` in `Platform.dirs()` log dir;
+  `launchctl bootstrap|bootout|kickstart|print` with the `gui/<uid>` or `system` domain.
+- Windows Task Scheduler: always register from an XML definition (UTF-16) so that
+  `ExecutionTimeLimit` is `PT0S` (no 3-day kill), restart-on-failure is set and
+  the `schtasks /TR` command-length limit does not apply. Use `javaw.exe` for user scope so no
+  console window appears. Pass `--log-file`. System scope adds `-Xrs`. The temporary
+  XML file gets a random name.
+- Windows native service: created through a PowerShell script passed with
+  `-EncodedCommand` (UTF-16LE Base64) so no Win32 argument quoting is involved;
+  `sc.exe failure` (restart after 5 s, 5 s, 60 s; reset after a day) and
+  `sc.exe failureflag 1` restart it on a crash and after a failed start. The service binary path runs
+  `<java> --enable-native-access=ALL-UNNAMED <jvmArgs> -Xrs -jar <jar> service run-native --name <svc> --config <cfg> --log-file <log>`.
+  `-Xrs` keeps a JVM in session 0 alive when an interactive user logs off.
+  `service run-native` (hidden command) calls:
+
+```java
+package com.yarlis.applogger.service.windows;
+
+public interface ServiceBody { AutoCloseable start() throws Exception; }
+
+public final class NativeServiceHost {
+    /** true only on Windows with Java 22+ (multi-release overlay present). */
+    public static boolean isSupported();
+    /** Connects to the SCM, runs body, blocks until the service is stopped. Returns a process exit code. */
+    public static int run(String serviceName, ServiceBody body);
+}
+```
+
+## 9. Foundation already in the tree (do not rewrite)
+
+- `util.Log` — `Log.info/warn/error/debug(...)`, `Log.configure(...)`, `Log.pinFile(...)`.
+  Use it for all diagnostics. Never `System.out.println` outside CLI command output.
+- `util.Platform` — OS/arch detection, `javaExecutable()`, `appJar()`, `appHome()`,
+  `dirs()`, `defaultJvmArgs()`.
+- `Version` — `Version.get()`.
+- `testkit` — `@Test`, `Assert`, `Assume`, `Temp`, `TestMain`. Test classes are
+  named `*Test`, have a public no-arg constructor, and each `@Test` method runs on a
+  fresh instance with a 60 s timeout. Use `Temp.dir()` for files. Tests must pass on
+  Windows, macOS and Linux and must not depend on network access beyond loopback.
+
+## 10. Build, packaging, CI
+
+- `java build/Build.java [clean] [compile] [test] [jar] [dist] [all]` — single-file
+  Java program, no dependencies, works on Windows/macOS/Linux with JDK 17+.
+- Outputs under `out/`: `classes/`, `classes-22/` (only when the build JDK ≥ 22),
+  `test-classes/`, `applogger.jar`, `dist/applogger-<version>-<os>-<arch>/` and the
+  archive (`.tar.gz` on Unix, `.zip` on Windows) plus `.sha256`. Both archive formats
+  are written by `Build.java` itself (no system `tar`). Every `.tar.gz` entry is owned
+  by `0:0`, so `sudo tar xzf … -C /opt` gives a root-owned tree; with
+  `SOURCE_DATE_EPOCH` set, archives are byte-for-byte reproducible.
+- JAR manifest: `Main-Class: com.yarlis.applogger.cli.Main`, `Multi-Release: true`,
+  `Enable-Native-Access: ALL-UNNAMED`, `Automatic-Module-Name: com.yarlis.applogger`,
+  `Implementation-Title: App Logger`, `Implementation-Version: <version>`.
+  The build writes resource `com/yarlis/applogger/version.properties`
+  (`version=…`, `built=…`, `commit=…`).
+- Distribution layout:
+
+```text
+applogger-<version>-<os>-<arch>/
+├─ bin/applogger            POSIX sh launcher
+├─ bin/applogger.bat        Windows launcher
+├─ lib/applogger.jar
+├─ runtime/                 jlink image: java.base, jdk.httpserver, jdk.charsets
+├─ conf/applogger.conf.example
+├─ LICENSE, NOTICE, README.md
+```
+
+- `<os>` ∈ `linux`, `macos`, `windows`; `<arch>` ∈ `x64`, `arm64`.
+- CI matrix: `ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`, `macos-15-intel`,
+  `windows-latest`, `windows-11-arm`. Each job builds, runs unit tests, builds the
+  dist, smoke-tests the bundled launcher and runs the service end-to-end script.
+  A compatibility job runs the test suite on Java 17 and 21. Releases are published
+  only from `vX.Y.Z` tags whose commit is on `main` and matches `VERSION`.
+
+## 11. Brand
+
+- Name **App Logger** (two words, title case). Command `applogger` in monospace.
+- Tagline: **Tail any log. Any app. Any OS.**
+- Palette: Tail Amber `#FFB020` (primary) · Signal Cyan `#00D9FF` (accent) ·
+  Yarlis neutrals — BG `#0A0A0F`, Card `#1E293B`, Border `#334155`, Text `#F8FAFC`,
+  Muted `#94A3B8`. Level colours: error `#F87171`, warn `#FBBF24`, info `#38BDF8`,
+  debug `#94A3B8`.
+- Type: Inter (UI) and JetBrains Mono (logs, code), with system fallbacks — the
+  dashboard loads **no remote fonts or scripts**.
+- Voice: direct, technical, confident. No filler.

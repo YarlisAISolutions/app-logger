@@ -1,0 +1,11 @@
+# Keep the build context small and free of local state.
+out/
+.git/
+.github/
+.idea/
+.vscode/
+brand/png/
+**/screenshots/
+docs/screenshots/
+*.log
+/applogger.conf

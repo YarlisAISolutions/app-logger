@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="referrer" content="no-referrer">
+<title>App Logger</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#viewer">Skip to log lines</a>
+
+<header class="topbar">
+  <a class="brand" href="/" aria-label="App Logger home">
+    <img src="/assets/logo-mark.svg" alt="" width="28" height="28">
+    <span class="brand-name">App Logger</span>
+  </a>
+  <span class="chip" id="version" hidden></span>
+  <div class="topbar-spacer"></div>
+  <div class="conn" id="conn" role="status" aria-live="polite">
+    <span class="dot" aria-hidden="true"></span><span class="conn-text" id="connText">Connecting…</span>
+  </div>
+  <button type="button" class="btn btn-ghost btn-sm" id="forgetToken" hidden>Forget token</button>
+  <button type="button" class="btn btn-ghost btn-icon" id="themeToggle" aria-label="Switch to light theme" title="Toggle theme">
+    <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+    <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+  </button>
+  <a class="btn btn-ghost btn-sm" href="https://github.com/YarlisAISolutions/app-logger" rel="noopener noreferrer" target="_blank">GitHub<span class="sr-only"> (opens in a new tab)</span></a>
+</header>
+
+<div class="banner" id="banner" role="alert" hidden>
+  <span class="banner-icon" aria-hidden="true"></span>
+  <span class="banner-text" id="bannerText"></span>
+  <button type="button" class="btn btn-sm" id="retry">Retry now</button>
+</div>
+
+<div class="layout">
+  <aside class="sidebar" aria-labelledby="sourcesHeading">
+    <div class="side-head">
+      <h2 class="label" id="sourcesHeading">Sources</h2>
+      <span class="count" id="sourceCount"></span>
+    </div>
+    <ul class="sources" id="sources" aria-labelledby="sourcesHeading"></ul>
+    <dl class="server" id="server" hidden></dl>
+  </aside>
+
+  <main class="main" id="main">
+    <!-- token prompt -->
+    <section class="panel auth" id="auth" hidden aria-labelledby="authTitle">
+      <img src="/assets/logo-mark.svg" alt="" width="48" height="48">
+      <h1 id="authTitle">Token required</h1>
+      <p class="muted">This App Logger server is protected. Paste the <code>token</code> from its <code>[server]</code> config. It is kept in this tab only and sent as a Bearer header.</p>
+      <form id="authForm" autocomplete="off">
+        <label class="label" for="tokenInput">Access token</label>
+        <div class="row">
+          <input class="input mono" id="tokenInput" type="password" required minlength="1" spellcheck="false" autocapitalize="off">
+          <button class="btn btn-primary" type="submit">Unlock</button>
+        </div>
+        <p class="form-error" id="authError" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <!-- no sources configured -->
+    <section class="panel empty" id="noSources" hidden>
+      <h1>No sources configured</h1>
+      <p class="muted">Add a <code>[source:&lt;name&gt;]</code> section to <code>applogger.conf</code> and restart App Logger.</p>
+      <pre class="snippet"><span class="c"># applogger.conf</span>
+[source:app]
+label = My app
+path  = /var/log/myapp/*.log
+lines = 500</pre>
+    </section>
+
+    <!-- source view -->
+    <section class="source" id="source" hidden aria-labelledby="srcTitle">
+      <div class="src-head">
+        <div class="src-title">
+          <h1 id="srcTitle"></h1>
+          <span class="status" id="srcStatus"></span>
+        </div>
+        <p class="src-path mono" id="srcPath"></p>
+        <p class="src-meta" id="srcMeta" aria-live="off"></p>
+      </div>
+
+      <div class="toolbar" role="toolbar" aria-label="Log controls">
+        <div class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          <label class="sr-only" for="q">Filter lines</label>
+          <input class="input" id="q" type="search" placeholder="Filter lines…" maxlength="200" spellcheck="false" autocomplete="off">
+          <kbd class="kbd" aria-hidden="true">/</kbd>
+        </div>
+        <div class="field">
+          <label class="label" for="lines">Lines</label>
+          <select class="select" id="lines">
+            <option value="50">50</option>
+            <option value="100">100</option>
+            <option value="200">200</option>
+            <option value="500">500</option>
+            <option value="all">All</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="refresh">Refresh</label>
+          <select class="select" id="refresh">
+            <option value="0">Off</option>
+            <option value="2">2s</option>
+            <option value="5">5s</option>
+            <option value="15">15s</option>
+            <option value="60">60s</option>
+          </select>
+        </div>
+        <div class="tool-group">
+          <button type="button" class="btn btn-primary" id="scanNow">Scan now</button>
+          <button type="button" class="btn toggle" id="wrap" aria-pressed="true">Wrap</button>
+          <button type="button" class="btn toggle" id="follow" aria-pressed="true" title="Keep the newest line in view">Follow</button>
+          <button type="button" class="btn" id="copy">Copy</button>
+          <a class="btn" id="download" href="#" download>Download</a>
+        </div>
+      </div>
+
+      <div class="files" id="files" hidden>
+        <div class="tabs" id="fileTabs" role="tablist" aria-label="Files"></div>
+      </div>
+      <div class="file-meta" id="fileMeta" hidden></div>
+      <p class="notice" id="truncated" hidden></p>
+
+      <div class="viewer-wrap">
+        <div class="viewer wrap" id="viewer" tabindex="0" role="log" aria-label="Log lines" aria-live="off"></div>
+        <div class="state" id="state" hidden></div>
+        <button type="button" class="jump" id="jump" hidden>
+          <span id="jumpText">Jump to newest</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="panel empty" id="loading">
+      <div class="loader" aria-hidden="true"><span></span><span></span><span></span></div>
+      <p class="muted">Loading sources…</p>
+    </section>
+  </main>
+</div>
+
+<footer class="footer">
+  <span>App Logger — a Yarlis open-source project</span>
+  <span class="muted" id="footVersion"></span>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
