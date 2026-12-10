@@ -39,6 +39,43 @@ public class ScannerHardeningTest {
                 10, include, null);
     }
 
+    /**
+     * A worker thread stays alive for a moment after its scan is done. A scan that starts in
+     * that moment (the scheduled scan right behind a refresh, or the reverse) used to be
+     * refused with "previous scan is still blocked", and with a long interval the source then
+     * showed that error until the next scheduled scan. Here every worker lingers on purpose.
+     */
+    @Test
+    public void finishedWorkerThatIsStillAliveIsNotABlockedScan() throws Exception {
+        Temp.file(dir, "app.log", "one\n");
+        CountDownLatch release = new CountDownLatch(1);
+        java.util.concurrent.ThreadFactory lingering = body -> {
+            Thread worker = new Thread(() -> {
+                body.run();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }, "lingering-scan-worker");
+            worker.setDaemon(true);
+            return worker;
+        };
+        try (Scanner scanner = new Scanner(List.of(source("app", "app.log", Duration.ofHours(1), null)),
+                TailReader::read, Duration.ofSeconds(5), Duration.ofSeconds(2), lingering)) {
+            SourceSnapshot forced = scanner.refresh("app");
+            Assert.eq(Status.OK, forced.status(), String.valueOf(forced.error()));
+            scanner.start();   // the scheduled scan runs while the refresh's worker thread is still alive
+            Assert.isTrue(await(() -> scanner.snapshot("app").orElseThrow().status() != Status.PENDING, 5000),
+                    "scheduled scan ran");
+            SourceSnapshot scheduled = scanner.snapshot("app").orElseThrow();
+            Assert.eq(Status.OK, scheduled.status(), String.valueOf(scheduled.error()));
+            Assert.eq(List.of("one"), scheduled.files().get(0).lines());
+        } finally {
+            release.countDown();
+        }
+    }
+
     /** A reader that blocks, ignoring interrupts, like open() on a FIFO without a writer. */
     private static final class BlockingReader implements Scanner.FileReader {
         final CountDownLatch release = new CountDownLatch(1);

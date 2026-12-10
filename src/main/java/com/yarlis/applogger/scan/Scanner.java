@@ -33,6 +33,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -79,6 +80,7 @@ public final class Scanner implements AutoCloseable {
     private final FileReader reader;
     private final Duration scanTimeout;
     private final Duration matchBudget;
+    private final ThreadFactory workers;
     private volatile ScheduledExecutorService executor;
 
     /** Per-source mutable state. */
@@ -90,6 +92,13 @@ public final class Scanner implements AutoCloseable {
         volatile Instant nextScanAt;
         /** The worker thread of the latest scan; may still be alive (stuck) after a timeout. */
         volatile Thread worker;
+        /**
+         * Opened by the latest scan's worker when it has finished. This, not
+         * {@link Thread#isAlive()}, says whether that scan is still blocked: a thread stays
+         * alive for a moment after its work is done, and a scan that starts in that moment
+         * (a refresh right behind a scheduled scan, or the reverse) must not be refused.
+         */
+        volatile CountDownLatch workerDone;
         /** The file the current worker is busy with, for timeout messages. */
         volatile Path reading;
         long lastForcedNanos;
@@ -108,9 +117,16 @@ public final class Scanner implements AutoCloseable {
 
     /** Test seam: inject the file reader, the scan timeout and the regex budget. */
     Scanner(List<SourceConfig> sources, FileReader reader, Duration scanTimeout, Duration matchBudget) {
+        this(sources, reader, scanTimeout, matchBudget, null);
+    }
+
+    /** Test seam: also inject how scan worker threads are created ({@code null} for the default). */
+    Scanner(List<SourceConfig> sources, FileReader reader, Duration scanTimeout, Duration matchBudget,
+            ThreadFactory workers) {
         this.reader = reader;
         this.scanTimeout = scanTimeout;
         this.matchBudget = matchBudget;
+        this.workers = workers != null ? workers : this::newWorker;
         for (SourceConfig source : sources) {
             if (states.putIfAbsent(source.name(), new State(source)) != null) {
                 throw new IllegalArgumentException("duplicate source name: " + source.name());
@@ -222,13 +238,13 @@ public final class Scanner implements AutoCloseable {
      */
     private SourceSnapshot runScan(State state, Instant next) {
         SourceConfig config = state.config;
-        Thread previous = state.worker;
-        if (previous != null && previous.isAlive()) {
+        CountDownLatch previous = state.workerDone;
+        if (previous != null && previous.getCount() != 0) {
             return failed(config, next, "previous scan is still blocked (reading " + reading(state) + ")");
         }
         AtomicReference<SourceSnapshot> result = new AtomicReference<>();
         CountDownLatch done = new CountDownLatch(1);
-        Thread worker = new Thread(() -> {
+        Thread worker = workers.newThread(() -> {
             try {
                 result.set(scan(config, next, reader, matchBudget, path -> state.reading = path));
             } catch (Throwable t) {
@@ -236,10 +252,10 @@ public final class Scanner implements AutoCloseable {
             } finally {
                 done.countDown();
             }
-        }, "applogger-scan-worker-" + workerCounter.incrementAndGet());
-        worker.setDaemon(true);
+        });
         state.reading = null;
         state.worker = worker;
+        state.workerDone = done;
         worker.start();
         try {
             if (done.await(scanTimeout.toNanos(), TimeUnit.NANOSECONDS)) {
@@ -253,6 +269,12 @@ public final class Scanner implements AutoCloseable {
         worker.interrupt();
         return failed(config, next, "scan timed out after " + format(scanTimeout) + " (blocked reading "
                 + reading(state) + ")");
+    }
+
+    private Thread newWorker(Runnable body) {
+        Thread worker = new Thread(body, "applogger-scan-worker-" + workerCounter.incrementAndGet());
+        worker.setDaemon(true);
+        return worker;
     }
 
     private static String reading(State state) {
