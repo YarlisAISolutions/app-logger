@@ -264,30 +264,47 @@ if command -v curl >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
     mkdir -p "$TLS" "$WORK/curlrc home"
     echo "insecure" >"$WORK/curlrc home/.curlrc"
     if openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TLS/key.pem" -out "$TLS/cert.pem" -days 1 \
-        -subj "/CN=127.0.0.1" >/dev/null 2>&1; then
+        -subj "/CN=localhost" >/dev/null 2>&1; then
         (cd "$REL" && exec openssl s_server -accept "$TLS_PORT" -cert "$TLS/cert.pem" -key "$TLS/key.pem" \
-            -WWW >/dev/null 2>&1) &
+            -WWW >"$WORK/tls-server.txt" 2>&1) &
         TLS_PID=$!
         i=0
-        # with that ~/.curlrc, plain curl does trust the server: the test is set up right
+        tls_up=yes
+        # With that ~/.curlrc, plain curl does trust the server: that is what makes the check
+        # below meaningful. 'localhost', because some builds of s_server listen on IPv6 only.
         until HOME="$WORK/curlrc home" curl -fsS -o /dev/null \
-            "https://127.0.0.1:$TLS_PORT/latest/download/SHA256SUMS" 2>/dev/null; do
+            "https://localhost:$TLS_PORT/latest/download/SHA256SUMS" 2>"$WORK/tls-probe.txt"; do
             i=$((i + 1))
-            if [ "$i" -gt 50 ] || ! kill -0 "$TLS_PID" 2>/dev/null; then
-                fail "the local HTTPS server with a self-signed certificate did not start on port $TLS_PORT"
+            if [ "$i" -gt 75 ] || ! kill -0 "$TLS_PID" 2>/dev/null; then
+                tls_up=no
+                break
             fi
             sleep 0.2
         done
-        STEP=$((STEP + 1))
-        HOME="$WORK/curlrc home" APPLOGGER_DOWNLOADER=curl sh "$INSTALLER" \
-            --base-url "https://127.0.0.1:$TLS_PORT" --dir "$WORK/never/applogger" --bin-dir "$WORK/never/bin" \
-            >"$WORK/last-output.txt" 2>&1 \
-            && fail "step $STEP: installed from a server with an untrusted certificate because ~/.curlrc says 'insecure'"
-        expect_output "could not download"
-        [ ! -e "$WORK/never/applogger" ] || fail "step $STEP: something was installed from the untrusted server"
+        if [ "$tls_up" = yes ]; then
+            STEP=$((STEP + 1))
+            HOME="$WORK/curlrc home" APPLOGGER_DOWNLOADER=curl sh "$INSTALLER" \
+                --base-url "https://localhost:$TLS_PORT" --dir "$WORK/never/applogger" --bin-dir "$WORK/never/bin" \
+                >"$WORK/last-output.txt" 2>&1 \
+                && fail "step $STEP: installed from a server with an untrusted certificate because ~/.curlrc says 'insecure'"
+            expect_output "could not download"
+            [ ! -e "$WORK/never/applogger" ] || fail "step $STEP: something was installed from the untrusted server"
+            log "ok: 'insecure' in ~/.curlrc does not switch certificate checks off"
+        else
+            # The helper server is not what is under test. It must work on Linux, so the check
+            # runs somewhere on every CI run; elsewhere say why it did not.
+            echo "---- openssl s_server ----"
+            cat "$WORK/tls-server.txt" 2>/dev/null || true
+            echo "---- curl ----"
+            cat "$WORK/tls-probe.txt" 2>/dev/null || true
+            if [ "$(uname -s)" = Linux ]; then
+                fail "the local HTTPS server with a self-signed certificate did not start on port $TLS_PORT"
+            fi
+            log "skipped: untrusted-certificate test (the local HTTPS test server did not answer)"
+        fi
         kill "$TLS_PID" 2>/dev/null || true
+        wait "$TLS_PID" 2>/dev/null || true
         TLS_PID=""
-        log "ok: 'insecure' in ~/.curlrc does not switch certificate checks off"
     else
         log "skipped: untrusted-certificate test (could not create a certificate)"
     fi
