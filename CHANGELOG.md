@@ -1,0 +1,100 @@
+# Changelog
+
+All notable changes to App Logger are documented in this file.
+
+The format follows Keep a Changelog, and the project uses Semantic Versioning.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-09
+
+First public release.
+
+### Added
+
+- **Tailing.** Reads the last *N* lines of any text log file by reading backwards from
+  the end in 64 KiB chunks, never the whole file. Bounded by `lines` (1–10000),
+  `max-scan-bytes` (4KB–1GB, default 16MB) and `max-line-length` (64–1048576
+  characters, longer lines cut with `…`).
+- **Paths and globs.** Literal paths and App Logger's own cross-platform glob syntax
+  (`*`, `?`, `**`, `[a-z]`, `[!a]`, `{a,b}`), with `match = newest` or `match = all`
+  (`max-files` up to 50). Every scan re-resolves the path, so rotation and truncation
+  need no configuration. Missing files are reported as `missing` and picked up when
+  they appear. `follow-symlinks` (default `false`) controls whether a log file that is
+  a symbolic link is read.
+- **Filters.** Per-source `include` and `exclude` regular expressions applied during the
+  backwards read.
+- **Character sets.** Any charset of the Java runtime, including UTF-16 and UTF-32 with
+  byte-order-mark detection, and legacy code pages such as `windows-1252`. Malformed
+  input is replaced, never fatal. UTF-16/32 sources decode a window that grows only as
+  needed.
+- **Scheduling.** Each source scanned on its own `interval` (200ms–24h) into immutable
+  snapshots; failures never stop the schedule, always turn the source into `error`,
+  and are logged once per state change.
+- **HTTP API.** `/api/v1/health`, `/api/v1/info`, `/api/v1/sources`,
+  `/api/v1/sources/{name}` (JSON) and `/api/v1/sources/{name}/text`, with `lines`, `q`,
+  `refresh` and `format` parameters.
+- **Dashboard.** Built-in web UI with source list, status, filter with highlighting,
+  line count, auto-refresh, scan now, follow, wrap, per-file tabs, copy, download,
+  level colouring, dark and light themes, token prompt and keyboard shortcuts. No
+  remote resources.
+- **Security.** Loopback bind by default, optional token (Bearer or
+  `X-AppLogger-Token`), bind guard for non-loopback addresses, `Host` header check
+  against DNS rebinding, strict Content-Security-Policy, optional CORS origin.
+- **Configuration.** INI-like `applogger.conf` with literal backslashes, `${VAR}` and
+  `${VAR:-fallback}` expansion, `~` expansion, strict validation with line numbers, and
+  a six-step lookup order.
+- **CLI.** `setup` (interactive wizard), `init`, `run` (with ad-hoc `--file` mode),
+  `check`, `tail`, `service`, `version`, `help`. Exit codes 0, 1 and 2.
+- **Background services.** `applogger service install|uninstall|start|stop|restart|status|print`
+  for systemd (user and system), launchd (agent and daemon), native Windows services
+  hosted from pure Java through the Foreign Function & Memory API (Java 22+), and
+  Windows Task Scheduler (user at logon, system at boot). `--name` for several
+  instances, `--run-as USER[:GROUP]` for Linux and macOS system services, `--dry-run`,
+  and `status` exit codes 0/3/4.
+- **Own diagnostic log** with levels and size-based rotation (`[log]` section,
+  `--log-file`); a failed rotation keeps writing and retries.
+- **Robustness.** Console output is always UTF-8 on Unix (non-ASCII log text never
+  turns into `?`); a malformed URL hash does not break the dashboard.
+- **Distribution.** Release archives for Linux x64/arm64, macOS arm64/x64 and Windows
+  x64/arm64 with a bundled Java 25 runtime built with `jlink`, a plain multi-release
+  JAR for Java 17+, and `SHA256SUMS`. A `Dockerfile` for building a container image.
+- **Build.** JDK-only build (`java build/Build.java`) and an in-repo test kit; no
+  third-party dependencies anywhere. The build writes reproducible `.tar.gz` archives
+  itself, with every entry owned by root.
+
+### Security
+
+- HTTP server hardened against slow clients: 32 worker threads; a request must arrive
+  within 10 s and a response be read within 60 s; idle connections close after 10 s;
+  at most 512 connections; request bodies are never read.
+- Without a token, requests carrying `Forwarded`, `X-Forwarded-For`,
+  `X-Forwarded-Host` or `X-Real-IP` are rejected with 403.
+- `cors-origin` requires a `token`; tokens must be 8–256 printable ASCII characters.
+- Symbolic links are not followed by default (`follow-symlinks`), so whoever can write
+  a log directory cannot make App Logger serve other files.
+- Text output (`/text`, `format=text`, `applogger tail`) replaces control characters
+  with U+FFFD, so log content cannot inject terminal escape sequences.
+- Scans run on watched worker threads with a 30 s timeout; `include`/`exclude` get a
+  2 s matching budget per file per scan; any scan failure reports `error`.
+- `?refresh=true` never queues behind a running scan.
+- `setup` and `init` write the config with mode `600` on Linux and macOS and refuse to
+  write through a symbolic link; `setup` installs a system service only when run as
+  root/elevated, otherwise it prints the commands.
+- Ad-hoc mode reads the token from `APPLOGGER_TOKEN`; a non-loopback `--host` needs a
+  token.
+- System services take their config only from `--config`, `APPLOGGER_CONFIG`, the
+  system config directory or `<install>/conf`. On Linux and macOS, installation refuses
+  Java runtimes, JARs and configs that are not root-owned or are writable by others
+  (`--force` overrides with a warning); on Windows it warns about unsafe locations.
+- Windows system services run the JVM with `-Xrs` and are restarted after a failed
+  start (`sc failureflag`); helper programs are invoked by absolute path; the task XML
+  is written to a randomly named temporary file.
+- `dashboard = false` also disables `/assets/*`; asset names in 404 messages are
+  truncated; `q` is limited to 200 code points.
+- `APPLOGGER_CONFIG` and `--config` accept `~`; a missing `APPLOGGER_CONFIG` file is an
+  error for service commands too.
+- Releases are published only from tags whose commit is on `main`.
+
+[Unreleased]: https://github.com/YarlisAISolutions/app-logger/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/YarlisAISolutions/app-logger/releases/tag/v0.1.0

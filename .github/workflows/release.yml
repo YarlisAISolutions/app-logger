@@ -1,0 +1,199 @@
+# App Logger release: on a version tag, build the six platform archives (each with a
+# bundled Java runtime), smoke-test them, and publish a GitHub Release with the
+# archives, their checksums, a combined SHA256SUMS and the plain JAR.
+# Third-party policy: only official GitHub `actions/*` actions are used, on major
+# version tags. If the organisation requires it, pin each to a full commit SHA
+# (keep the tag in a trailing comment). Expressions are never pasted into `run:`
+# scripts except constant `matrix.*`/`github.*` values; step outputs go through `env:`.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # full history and branches, for the ancestry check below
+
+      - name: Tagged commit must be on main
+        shell: bash
+        run: |
+          if ! git rev-parse --verify --quiet origin/main >/dev/null; then
+            echo "::error::origin/main is not available in the checkout"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tag $GITHUB_REF_NAME points to $GITHUB_SHA, which is not on main; only reviewed commits on main can be released"
+            exit 1
+          fi
+          echo "$GITHUB_SHA is on main"
+
+      - name: Tag must match VERSION
+        id: version
+        shell: bash
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          tag="$GITHUB_REF_NAME"
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::tag '$tag' does not match VERSION '$version' (expected 'v$version')"
+            exit 1
+          fi
+          case $version in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Releasing App Logger $version (prerelease: $prerelease)"
+
+  build:
+    name: build (${{ matrix.artifact }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: applogger-linux-x64
+            distribution: temurin
+          - os: ubuntu-24.04-arm
+            artifact: applogger-linux-arm64
+            distribution: temurin
+          - os: macos-latest
+            artifact: applogger-macos-arm64
+            distribution: temurin
+          - os: macos-15-intel
+            artifact: applogger-macos-x64
+            distribution: temurin
+          - os: windows-latest
+            artifact: applogger-windows-x64
+            distribution: temurin
+          # Temurin publishes no Windows aarch64 build of JDK 25; Azul Zulu 25 does.
+          - os: windows-11-arm
+            artifact: applogger-windows-arm64
+            distribution: zulu
+    env:
+      APPLOGGER_DIAG_DIR: ${{ github.workspace }}/out/diagnostics
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: ${{ matrix.distribution }}
+          java-version: '25'
+
+      - name: Build, test and package
+        shell: bash
+        run: |
+          # Reproducible timestamps: the tagged commit's time.
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          java build/Build.java all dist
+
+      - name: Locate distribution
+        id: dist
+        shell: bash
+        run: |
+          dir=$(find out/dist -mindepth 1 -maxdepth 1 -type d -name 'applogger-*' | head -n 1)
+          if [ -z "$dir" ]; then echo "no distribution directory in out/dist" >&2; exit 1; fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test
+        if: runner.os != 'Windows'
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: bash ci/smoke.sh "$DIST_DIR"
+
+      - name: Smoke test
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          DIST_DIR: ${{ steps.dist.outputs.dir }}
+        run: ./ci/smoke.ps1 -DistDir "$env:DIST_DIR"
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            out/dist/*.tar.gz
+            out/dist/*.zip
+            out/dist/*.sha256
+          if-no-files-found: error
+
+      - name: Upload plain JAR
+        if: matrix.artifact == 'applogger-linux-x64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: applogger-jar
+          path: out/applogger.jar
+          if-no-files-found: error
+
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: diagnostics-${{ matrix.artifact }}
+          path: out/diagnostics/
+          if-no-files-found: ignore
+
+  publish:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: applogger-*
+          path: release
+          merge-multiple: true
+
+      - name: Assemble release files
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd release
+          mv applogger.jar "applogger-$VERSION.jar"
+          sha256sum -c ./*.sha256
+          count=$(ls applogger-"$VERSION"-*.tar.gz applogger-"$VERSION"-*.zip | wc -l)
+          [ "$count" -eq 6 ] || { echo "expected 6 archives, found $count" >&2; ls -l; exit 1; }
+          sha256sum applogger-"$VERSION"-*.tar.gz applogger-"$VERSION"-*.zip "applogger-$VERSION.jar" > SHA256SUMS
+          cat SHA256SUMS
+          ls -l
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cd release
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "App Logger $VERSION" --generate-notes "${flags[@]}" \
+            applogger-"$VERSION"-*.tar.gz applogger-"$VERSION"-*.zip \
+            applogger-"$VERSION"-*.sha256 "applogger-$VERSION.jar" SHA256SUMS

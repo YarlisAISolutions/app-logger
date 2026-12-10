@@ -1,0 +1,39 @@
+#!/bin/sh
+# App Logger launcher (POSIX sh). Tail any log. Any app. Any OS.
+#
+# Uses the Java runtime bundled in ../runtime when present, else $JAVA_HOME,
+# else 'java' on the PATH. Extra JVM options: APPLOGGER_JAVA_OPTS.
+
+unset CDPATH
+
+# Resolve this script's real location, following symlinks (no 'readlink -f':
+# macOS lacks it).
+script=$0
+while [ -h "$script" ]; do
+    dir=$(cd -P -- "$(dirname -- "$script")" && pwd) || exit 1
+    target=$(readlink -- "$script") || exit 1
+    case $target in
+        /*) script=$target ;;
+        *) script=$dir/$target ;;
+    esac
+done
+APP_HOME=$(cd -P -- "$(dirname -- "$script")/.." && pwd) || exit 1
+export APP_HOME
+
+if [ -x "$APP_HOME/runtime/bin/java" ]; then
+    JAVA=$APP_HOME/runtime/bin/java
+elif [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+    JAVA=$JAVA_HOME/bin/java
+elif command -v java >/dev/null 2>&1; then
+    JAVA=java
+else
+    echo "applogger: no Java runtime found." >&2
+    echo "  Expected $APP_HOME/runtime/bin/java, \$JAVA_HOME/bin/java or 'java' on the PATH." >&2
+    echo "  Install Java 17 or newer, or use a release archive that bundles the runtime." >&2
+    exit 1
+fi
+
+# APPLOGGER_JAVA_OPTS is split on whitespace on purpose (several options).
+# shellcheck disable=SC2086
+exec "$JAVA" -XX:+UseSerialGC -Xms16m -Xmx256m -Dfile.encoding=UTF-8 $APPLOGGER_JAVA_OPTS \
+    -jar "$APP_HOME/lib/applogger.jar" "$@"
