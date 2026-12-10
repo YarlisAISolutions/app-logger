@@ -32,6 +32,8 @@ DEFAULT_BASE_URL="https://github.com/$REPO/releases"
 quiet=0
 tmp=""
 stage=""
+dir=""
+previous=""
 
 say() {
     if [ "$quiet" -eq 0 ]; then
@@ -49,11 +51,27 @@ die() {
 }
 
 cleanup() {
+    # An upgrade that stops between "old version moved aside" and "new version in place"
+    # (Ctrl+C, a failed move) must not lose the old version: put it back, and if even
+    # that fails, keep it and say where it is.
+    if [ -n "$previous" ] && [ -d "$previous" ]; then
+        if [ ! -e "$dir" ]; then
+            if ! mv "$previous" "$dir"; then
+                warn "the previous installation was kept in $previous; move it back to $dir"
+                stage=""
+            fi
+        elif [ ! -f "$dir/lib/applogger.jar" ]; then
+            # Something is at $dir but it is not a complete installation (a move that had
+            # to copy was interrupted). Do not guess: keep the complete copy.
+            warn "the previous installation was kept in $previous; $dir is incomplete"
+            stage=""
+        fi
+    fi
     if [ -n "$stage" ] && [ -d "$stage" ]; then
-        rm -rf "$stage"
+        rm -rf "$stage" || warn "could not remove $stage"
     fi
     if [ -n "$tmp" ] && [ -d "$tmp" ]; then
-        rm -rf "$tmp"
+        rm -rf "$tmp" || warn "could not remove $tmp"
     fi
 }
 
@@ -78,6 +96,23 @@ EOF
 
 have() {
     command -v "$1" >/dev/null 2>&1
+}
+
+# canonical PATH: an absolute path without '.', '..' or symbolic links in the part that
+# exists; what does not exist yet is appended as given. Two spellings of one directory
+# must not look like two directories to the checks and moves below.
+canonical() {
+    existing=$(absolute "$1")
+    rest=""
+    while [ ! -d "$existing" ]; do
+        rest="/$(basename "$existing")$rest"
+        existing=$(dirname "$existing")
+    done
+    existing=$(cd "$existing" && pwd -P)
+    case "$rest/" in
+        */../* | */./*) die "cannot work with the path '$1': write it without '.' and '..'" ;;
+    esac
+    printf '%s%s\n' "${existing%/}" "$rest"
 }
 
 # absolute PATH: print an absolute form of PATH (which need not exist yet)
@@ -158,11 +193,19 @@ sha256_of() {
     fi
 }
 
+# The 'case' lines reject every other character first, line breaks included: grep works
+# line by line and would accept a value whose first line alone looks right.
 is_sha256() {
+    case $1 in
+        *[!0-9A-Fa-f]*) return 1 ;;
+    esac
     printf '%s' "$1" | grep -Eq '^[0-9A-Fa-f]{64}$'
 }
 
 is_version() {
+    case $1 in
+        *[!0-9A-Za-z.+-]*) return 1 ;;
+    esac
     printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]*)?$'
 }
 
@@ -209,20 +252,25 @@ main() {
     fi
     [ -n "$dir" ] || dir="$HOME/.local/share/applogger"
     [ -n "$bin_dir" ] || bin_dir="$HOME/.local/bin"
-    dir=$(absolute "$dir")
+    for tool in uname tar mktemp awk grep tr dirname basename; do
+        have "$tool" || die "'$tool' is needed but was not found"
+    done
+    dir=$(canonical "$dir")
+    home=$(canonical "$HOME")
+    # The link directory keeps the spelling it was given: that is how it appears in PATH.
     bin_dir=$(absolute "$bin_dir")
-    dir=${dir%/}
     bin_dir=${bin_dir%/}
     case $dir in
-        "" | / | "$HOME" | "${HOME%/}")
+        "" | / | "$home")
             die "refusing to install into '$dir': choose a directory of its own" ;;
     esac
+    if [ -n "$archive" ]; then
+        # an absolute name can never be taken for an option, an assignment or a remote host
+        archive=$(absolute "$archive")
+    fi
     base_url=${base_url:-$DEFAULT_BASE_URL}
     base_url=${base_url%/}
 
-    for tool in uname tar mktemp awk grep tr dirname; do
-        have "$tool" || die "'$tool' is needed but was not found"
-    done
     os=$(detect_os)
     arch=$(detect_arch "$os")
     if [ "$os" = linux ]; then
@@ -243,6 +291,7 @@ main() {
     umask 022
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/applogger-install.XXXXXX")
     trap cleanup EXIT
+    trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
@@ -352,6 +401,21 @@ $(cat "$tmp/version-error.txt")"
     installed=$(printf '%s\n' "$banner" | awk '/^App Logger / { print $3; exit }')
     installed=${installed:-$version}
 
+    # ---- the command link: settle it before anything is replaced
+    link="$bin_dir/applogger"
+    linked=1
+    mkdir -p "$bin_dir" || die "could not create $bin_dir"
+    if [ -h "$link" ]; then
+        # Replace only a link to an App Logger launcher (an earlier install); a link to
+        # anything else is somebody else's.
+        case $(readlink "$link" 2>/dev/null || true) in
+            */bin/applogger) ;;
+            *) linked=0 ;;
+        esac
+    elif [ -e "$link" ]; then
+        linked=0
+    fi
+
     # ---- put it in place
     if [ "$upgrade" -eq 1 ]; then
         # A configuration kept in the install directory survives the upgrade.
@@ -359,12 +423,10 @@ $(cat "$tmp/version-error.txt")"
             mkdir -p "$new/conf"
             cp -p "$dir/conf/applogger.conf" "$new/conf/applogger.conf"
         fi
-        old="$stage/previous"
-        mv "$dir" "$old"
-        if ! mv "$new" "$dir"; then
-            mv "$old" "$dir"
-            die "could not move the new version into $dir; the previous version is still there"
-        fi
+        previous="$stage/previous"
+        mv "$dir" "$previous"
+        # If this move fails, cleanup() puts the previous version back.
+        mv "$new" "$dir" || die "could not move the new version into $dir; the previous version is kept"
     else
         if [ -d "$dir" ]; then
             rmdir "$dir"
@@ -376,15 +438,15 @@ $(cat "$tmp/version-error.txt")"
     stage=""
     tmp=""
 
-    # ---- the command link
-    link="$bin_dir/applogger"
-    linked=1
-    mkdir -p "$bin_dir"
-    if [ -e "$link" ] && [ ! -h "$link" ]; then
-        warn "$link exists and is not a link made by this installer; left as it is"
-        linked=0
+    if [ "$linked" -eq 1 ]; then
+        # remove first: 'ln -sf' onto a link to a directory would create the link inside it
+        rm -f "$link"
+        if ! ln -s "$dir/bin/applogger" "$link"; then
+            warn "could not create the command link $link"
+            linked=0
+        fi
     else
-        ln -sf "$dir/bin/applogger" "$link"
+        warn "$link exists and is not a link made by this installer; left as it is"
     fi
 
     command_name=applogger

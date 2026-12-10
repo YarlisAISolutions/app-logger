@@ -208,6 +208,36 @@ try {
     [IO.File]::WriteAllText((Join-Path $evil 'latest\download\SHA256SUMS'), "$sum  applogger-..\..\..\x$suffix.zip`n")
     Install 1 @('-BaseUrl', $evil, '-InstallDir', $never, '-NoPathUpdate')
     Expect-Output 'names an unexpected file'
+    [IO.File]::WriteAllText((Join-Path $evil 'latest\download\SHA256SUMS'), "abc123  $name.zip`n")
+    Install 1 @('-BaseUrl', $evil, '-InstallDir', $never, '-NoPathUpdate')
+    Expect-Output 'malformed checksum'
+
+    # a release whose program does not run here must not replace the one that does
+    $broken = Join-Path $work 'broken mirror'
+    $top = "applogger-9.9.9$suffix"
+    $build = Join-Path $work 'broken build'
+    foreach ($folder in @((Join-Path $broken 'download\v9.9.9'), (Join-Path $broken "download\v$version"),
+            (Join-Path $broken 'latest\download'), (Join-Path $build "$top\bin"), (Join-Path $build "$top\lib"))) {
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    }
+    Set-Content -LiteralPath (Join-Path $build "$top\bin\applogger.bat") -Value "@echo this build is broken 1>&2`r`n@exit /b 1" -Encoding Ascii
+    Set-Content -LiteralPath (Join-Path $build "$top\lib\applogger.jar") -Value 'not a jar'
+    $brokenZip = Join-Path $broken "download\v9.9.9\$top.zip"
+    Compress-Archive -Path (Join-Path $build $top) -DestinationPath $brokenZip
+    $brokenSums = (Get-FileHash -LiteralPath $brokenZip -Algorithm SHA256).Hash.ToLowerInvariant() + "  $top.zip`n"
+    foreach ($target in @((Join-Path $broken 'download\v9.9.9\SHA256SUMS'), (Join-Path $broken 'latest\download\SHA256SUMS'),
+            (Join-Path $broken "download\v$version\SHA256SUMS"))) {
+        [IO.File]::WriteAllText($target, $brokenSums)
+    }
+    Install 1 @('-BaseUrl', $broken, '-InstallDir', $a, '-NoPathUpdate')
+    Expect-Output 'does not run on this machine'
+    Expect-Output 'this build is broken'
+    Assert-Installed $a
+
+    # a pinned version must be the version the release's SHA256SUMS lists
+    Install 1 @('-BaseUrl', $broken, '-InstallDir', $a, '-NoPathUpdate', '-Version', $version)
+    Expect-Output "asked for version $version but SHA256SUMS lists 9.9.9"
+    Assert-Installed $a
 
     $foreign = Join-Path $work 'foreign\dir'
     New-Item -ItemType Directory -Path $foreign -Force | Out-Null
@@ -222,7 +252,7 @@ try {
     Expect-Output 'unknown option'
     Install 0 @('-Help')
     Expect-Output 'Usage: install.ps1'
-    Log 'ok: missing release, bad version, damaged download, hostile SHA256SUMS, foreign folder: nothing changed'
+    Log 'ok: missing release, bad version, damaged download, hostile SHA256SUMS, broken build, foreign folder: nothing changed'
 
     # ---------------------------------------------------------------- 6. offline, from an archive
     $d = Join-Path $work 'install d\App Logger'

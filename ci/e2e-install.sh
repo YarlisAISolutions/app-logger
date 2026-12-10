@@ -189,13 +189,38 @@ install 1 --base-url "$BAD" --dir "$WORK/never/applogger" --bin-dir "$WORK/never
 [ ! -e "$WORK/never/applogger" ] || fail "a damaged download was installed"
 [ ! -e "$WORK/never/bin/applogger" ] || fail "a command link was made for a damaged download"
 
-# a SHA256SUMS that tries to name a path instead of a release file
+# a SHA256SUMS that tries to name a path instead of a release file, or holds no real checksum
 EVIL="$WORK/evil mirror"
 mkdir -p "$EVIL/latest/download"
 SUFFIX=${NAME#applogger-"$VERSION"}
 echo "$SUM  applogger-../../../../tmp/x$SUFFIX.tar.gz" >"$EVIL/latest/download/SHA256SUMS"
 install 1 --base-url "$EVIL" --dir "$WORK/never/applogger" --bin-dir "$WORK/never/bin"
 expect_output "names an unexpected file"
+echo "abc123  $NAME.tar.gz" >"$EVIL/latest/download/SHA256SUMS"
+install 1 --base-url "$EVIL" --dir "$WORK/never/applogger" --bin-dir "$WORK/never/bin"
+expect_output "malformed checksum"
+
+# a release whose program does not run here must not replace the one that does
+BROKEN="$WORK/broken mirror"
+TOP="applogger-9.9.9$SUFFIX"
+mkdir -p "$BROKEN/download/v9.9.9" "$BROKEN/download/v$VERSION" "$BROKEN/latest/download" \
+    "$WORK/broken build/$TOP/bin" "$WORK/broken build/$TOP/lib"
+printf '#!/bin/sh\necho "this build is broken" >&2\nexit 1\n' >"$WORK/broken build/$TOP/bin/applogger"
+chmod +x "$WORK/broken build/$TOP/bin/applogger"
+echo "not a jar" >"$WORK/broken build/$TOP/lib/applogger.jar"
+tar -czf "$BROKEN/download/v9.9.9/$TOP.tar.gz" -C "$WORK/broken build" "$TOP"
+echo "$(sha256_of "$BROKEN/download/v9.9.9/$TOP.tar.gz")  $TOP.tar.gz" >"$BROKEN/download/v9.9.9/SHA256SUMS"
+cp "$BROKEN/download/v9.9.9/SHA256SUMS" "$BROKEN/latest/download/SHA256SUMS"
+install 1 --base-url "$BROKEN" --dir "$A" --bin-dir "$A_BIN"
+expect_output "does not run on this machine"
+expect_output "this build is broken"
+installed "$A" "$A_BIN"
+
+# a pinned version must be the version the release's SHA256SUMS lists
+cp "$BROKEN/download/v9.9.9/SHA256SUMS" "$BROKEN/download/v$VERSION/SHA256SUMS"
+install 1 --base-url "$BROKEN" --dir "$A" --bin-dir "$A_BIN" --version "$VERSION"
+expect_output "asked for version $VERSION but SHA256SUMS lists 9.9.9"
+installed "$A" "$A_BIN"
 
 mkdir -p "$WORK/foreign/dir"
 echo "mine" >"$WORK/foreign/dir/notes.txt"
@@ -205,18 +230,69 @@ expect_output "is not an App Logger installation"
 
 install 1 --base-url "$REL" --dir "$WORK/home"
 expect_output "refusing to install into"
+install 1 --base-url "$REL" --dir "$WORK/home/../home"
+expect_output "refusing to install into"
+install 1 --base-url "$REL" --dir "$WORK/not there/../x"
+expect_output "write it without '.' and '..'"
 install 1 --frobnicate
 expect_output "unknown option"
 install 0 --help
 expect_output "Usage: install.sh"
 
-# a command that is already there and is not our link is left alone
-mkdir -p "$WORK/taken/bin"
+# an upgrade that fails halfway (here: the second 'mv', which moves the new version into
+# place) puts the previous version back
+SHIM="$WORK/shim"
+mkdir -p "$SHIM"
+cat >"$SHIM/mv" <<'EOS'
+#!/bin/sh
+n=$(cat "$MV_COUNT_FILE" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" >"$MV_COUNT_FILE"
+if [ "$n" -eq 2 ]; then
+    echo "mv: simulated failure" >&2
+    exit 1
+fi
+exec /bin/mv "$@"
+EOS
+chmod +x "$SHIM/mv"
+STEP=$((STEP + 1))
+HOME="$WORK/home" MV_COUNT_FILE="$WORK/mv-count" PATH="$SHIM:$PATH" sh "$INSTALLER" --base-url "$REL" \
+    --dir "$A" --bin-dir "$A_BIN" >"$WORK/last-output.txt" 2>&1 \
+    && fail "step $STEP: the upgrade succeeded although moving the new version into place failed"
+expect_output "the previous version is kept"
+[ "$(cat "$WORK/mv-count")" = 3 ] || fail "step $STEP: expected three moves (aside, failed, back), saw $(cat "$WORK/mv-count")"
+installed "$A" "$A_BIN"
+
+# a command that is already there and is not our link is left alone: a file, a link to
+# another program, a link to a directory
+mkdir -p "$WORK/taken/bin" "$WORK/taken/some dir"
 echo "#!/bin/sh" >"$WORK/taken/bin/applogger"
 install 0 --base-url "$REL" --dir "$WORK/taken/applogger" --bin-dir "$WORK/taken/bin"
 expect_output "left as it is"
 [ ! -h "$WORK/taken/bin/applogger" ] || fail "an existing command file was replaced by a link"
-log "ok: missing release, bad version, damaged download, hostile SHA256SUMS, foreign directory: nothing changed"
+rm "$WORK/taken/bin/applogger"
+ln -s /bin/sh "$WORK/taken/bin/applogger"
+install 0 --base-url "$REL" --dir "$WORK/taken/applogger" --bin-dir "$WORK/taken/bin"
+expect_output "left as it is"
+[ "$(readlink "$WORK/taken/bin/applogger")" = /bin/sh ] || fail "a link to another program was replaced"
+rm "$WORK/taken/bin/applogger"
+ln -s "$WORK/taken/some dir" "$WORK/taken/bin/applogger"
+install 0 --base-url "$REL" --dir "$WORK/taken/applogger" --bin-dir "$WORK/taken/bin"
+expect_output "left as it is"
+[ -z "$(ls -A "$WORK/taken/some dir")" ] || fail "a link was created inside the directory the old link pointed to"
+
+# two spellings of the install directory are one directory: through '..', and through a link
+STEP=$((STEP + 1))
+(cd "$A" && HOME="$WORK/home" sh "$INSTALLER" --base-url "$REL" --dir "../App Logger" --bin-dir "$A_BIN") \
+    >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: upgrade with a '..' spelling of the install directory"
+expect_output "replaced the previous version"
+installed "$A" "$A_BIN"
+ln -s "$A" "$WORK/link to a"
+install 0 --base-url "$REL" --dir "$WORK/link to a" --bin-dir "$A_BIN"
+expect_output "replaced the previous version"
+[ -h "$WORK/link to a" ] || fail "the link to the install directory was replaced by a directory"
+installed "$A" "$A_BIN"
+log "ok: missing release, bad version, damaged download, hostile SHA256SUMS, broken build, foreign directory, failed move: nothing changed"
 
 # ---------------------------------------------------------------- 7. offline, from an archive
 D="$WORK/install d/applogger"

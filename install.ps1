@@ -22,7 +22,8 @@
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.ps1))) -Version 0.1.0 -Setup
 #
 # Works in Windows PowerShell 5.1 and PowerShell 7. Everything runs inside one
-# script block, so nothing is left behind in your session.
+# script block, so nothing is left behind in your session. Piped to iex from inside
+# a script that uses its own $args, those are passed on: run it as a block there.
 
 & {
     Set-StrictMode -Version 2.0
@@ -38,7 +39,7 @@
     $installDir = $env:APPLOGGER_INSTALL_DIR
     $baseUrl = $env:APPLOGGER_BASE_URL
     $archive = $null
-    $noPathUpdate = [bool]$env:APPLOGGER_NO_PATH_UPDATE
+    $noPathUpdate = $env:APPLOGGER_NO_PATH_UPDATE -and (@('0', 'false', 'no', 'off') -notcontains $env:APPLOGGER_NO_PATH_UPDATE.Trim().ToLowerInvariant())
     $setup = $false
     $quiet = $false
     $help = $false
@@ -201,9 +202,12 @@
         }
     }
 
+    $tlsBefore = $null
     try {
-        # Windows PowerShell 5.1 may still default to TLS 1.0.
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        # Windows PowerShell 5.1 may still default to TLS 1.0. The setting is process-wide,
+        # so it is put back when the installer is done.
+        $tlsBefore = [Net.ServicePointManager]::SecurityProtocol
+        [Net.ServicePointManager]::SecurityProtocol = $tlsBefore -bor [Net.SecurityProtocolType]::Tls12
     } catch {
         Write-Verbose 'could not adjust the TLS settings'
     }
@@ -319,9 +323,17 @@
         }
 
         # ---- it must run here before it replaces anything
-        $banner = & $launcher version
-        if ($LASTEXITCODE -ne 0) {
-            throw 'applogger install: the downloaded App Logger does not run on this machine'
+        # 'Continue' for this one call: under 'Stop' some hosts (ISE, remoting) turn a line
+        # the JVM writes to stderr into a terminating error.
+        $ErrorActionPreference = 'Continue'
+        try {
+            $banner = @(& $launcher version 2>&1 | ForEach-Object { "$_" })
+            $ranOk = ($LASTEXITCODE -eq 0)
+        } finally {
+            $ErrorActionPreference = 'Stop'
+        }
+        if (-not $ranOk) {
+            throw "applogger install: the downloaded App Logger does not run on this machine:`n$($banner -join "`n")"
         }
         $installed = @($banner | Where-Object { $_ -match '^App Logger ' } | Select-Object -First 1)
         if ($installed.Count -eq 1) {
@@ -351,8 +363,8 @@
             try {
                 [System.IO.Directory]::Move($new, $installDir)
             } catch {
-                [System.IO.Directory]::Move($old, $installDir)
-                throw "applogger install: could not move the new version into $installDir; the previous version is still there.`n  $($_.Exception.Message)"
+                # the finally block below puts the previous version back
+                throw "applogger install: could not move the new version into $installDir; the previous version is kept.`n  $($_.Exception.Message)"
             }
         } else {
             if (Test-Path -LiteralPath $installDir) {
@@ -362,18 +374,45 @@
         }
     } finally {
         if ($stage -and (Test-Path -LiteralPath $stage)) {
-            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+            # An upgrade that stops between "old version moved aside" and "new version in
+            # place" (Ctrl+C, a failed move) must not lose the old version: put it back,
+            # and if even that fails, keep it and say where it is.
+            $keepStage = $false
+            $previous = Join-Path $stage 'previous'
+            if ((Test-Path -LiteralPath $previous) -and -not (Test-Path -LiteralPath $installDir)) {
+                try {
+                    [System.IO.Directory]::Move($previous, $installDir)
+                } catch {
+                    $keepStage = $true
+                    Write-Warning "the previous installation was kept in $previous; move it back to $installDir"
+                }
+            }
+            if (-not $keepStage) {
+                Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        if ($null -ne $tlsBefore) {
+            [Net.ServicePointManager]::SecurityProtocol = $tlsBefore
+        }
     }
 
     # ---------------------------------------------------------------- PATH
     $bin = Join-Path $installDir 'bin'
     $onPath = $false
     if (-not $noPathUpdate) {
-        # Read and write the raw registry value, so entries such as %USERPROFILE%\bin stay as they are.
-        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+        # The install itself is complete here: a PATH that cannot be read or written is a
+        # warning with the fix, not a failure.
+        $key = $null
         try {
+            # Read and write the raw registry value, so entries such as %USERPROFILE%\bin stay as they are.
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+            if ($null -eq $key) {
+                throw 'HKCU\Environment cannot be opened'
+            }
+            if ($key.GetValue('Path') -is [array]) {
+                throw 'the user PATH has an unexpected registry type'
+            }
             $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
             $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
             if ($raw) {
@@ -395,8 +434,12 @@
                 [System.Environment]::SetEnvironmentVariable('APPLOGGER_INSTALL_NOTIFY', $null, 'User')
             }
             $onPath = $true
+        } catch {
+            Write-Warning "could not update your user PATH ($($_.Exception.Message)). Add this folder to it yourself: $bin"
         } finally {
-            $key.Close()
+            if ($null -ne $key) {
+                $key.Close()
+            }
         }
         # This session too, so 'applogger' works right away.
         $sessionHas = $false

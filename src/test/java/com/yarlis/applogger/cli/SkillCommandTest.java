@@ -285,6 +285,95 @@ public class SkillCommandTest {
         Assert.eq("keep me\n", Files.readString(victim));
     }
 
+    /** A linked folder inside the skill must not let install or uninstall reach outside it. */
+    @Test
+    public void neverReachesThroughALinkedFolderInsideTheSkill() throws Exception {
+        Path target = home.resolve(".agents/skills/app-logger");
+        Assert.eq(0, skill("install").code());
+        Path notes = Files.createDirectories(home.resolve("my notes"));
+        Path precious = Temp.file(notes, "configuration.md", "my own notes\n");
+        for (String name : SkillCommand.index()) {
+            if (name.startsWith("references/")) {
+                Files.delete(target.resolve(name));
+            }
+        }
+        Files.delete(target.resolve("references"));
+        try {
+            Files.createSymbolicLink(target.resolve("references"), notes);
+        } catch (IOException | UnsupportedOperationException e) {
+            Assume.skip("symbolic links are not available here: " + e);
+        }
+
+        MainTest.Run install = skill("install");
+        Assert.eq(1, install.code());
+        Assert.contains(install.err(), "refusing to write through a symbolic link: " + target.resolve("references"));
+        Assert.eq("my own notes\n", Files.readString(precious), "install did not write through the link");
+
+        MainTest.Run uninstall = skill("uninstall");
+        Assert.eq(1, uninstall.code());
+        Assert.contains(uninstall.err(), "is a symbolic link");
+        Assert.eq("my own notes\n", Files.readString(precious), "uninstall did not delete through the link");
+        Assert.isTrue(Files.exists(target.resolve("SKILL.md")), "left untouched");
+    }
+
+    /** The skill folder itself may be a link to a shared copy (other tools set it up that way). */
+    @Test
+    public void aLinkedSkillFolderIsFollowed() throws Exception {
+        Assert.eq(0, skill("install", "--agent", "agents").code());
+        Path shared = home.resolve(".agents/skills/app-logger");
+        Files.createDirectories(home.resolve(".claude/skills"));
+        try {
+            Files.createSymbolicLink(home.resolve(".claude/skills/app-logger"), shared);
+        } catch (IOException | UnsupportedOperationException e) {
+            Assume.skip("symbolic links are not available here: " + e);
+        }
+        Files.writeString(shared.resolve("SKILL.md"), "---\nname: app-logger\ndescription: older\n---\n");
+        MainTest.Run r = skill("install", "--agent", "claude");
+        Assert.eq(0, r.code(), r.err());
+        assertInstalled(home.resolve(".agents/skills"));
+    }
+
+    /** A target that cannot be written is found before the first file goes anywhere. */
+    @Test
+    public void anUnwritableTargetIsFoundBeforeAnythingIsWritten() throws Exception {
+        Temp.file(home, ".gemini", "a file where the agent's folder would be\n");
+        MainTest.Run r = skill("install", "--agent", "claude,gemini");
+        Assert.eq(1, r.code());
+        Assert.contains(r.err(), "cannot write the skill to " + home.resolve(".gemini/skills/app-logger"));
+        Assert.contains(r.err(), "is not a directory");
+        Assert.isFalse(Files.exists(home.resolve(".claude")), "claude was listed first but nothing was written");
+        Assert.notContains(r.out(), "Installed");
+    }
+
+    /** SKILL.md marks the folder as ours, so it is the last file uninstall removes. */
+    @Test
+    public void uninstallCanBeRunAgainAfterItStoppedHalfway() throws Exception {
+        Path target = home.resolve(".agents/skills/app-logger");
+        Assert.eq(0, skill("install").code());
+        // as if an earlier uninstall had removed the references and then stopped
+        for (String name : SkillCommand.index()) {
+            if (!name.equals("SKILL.md")) {
+                Files.delete(target.resolve(name));
+            }
+        }
+        Assert.isTrue(SkillCommand.isOurs(target), "still recognised");
+        MainTest.Run r = skill("uninstall");
+        Assert.eq(0, r.code(), r.err());
+        Assert.isFalse(Files.exists(target), "removed completely");
+    }
+
+    @Test
+    public void homeDirectoryFollowsTheHomeVariableOutsideWindows() {
+        Path fromVariable = Path.of(home.toString());
+        Assert.eq(fromVariable.normalize(), SkillCommand.homeDirectory(home.toString(), project.toString(), false));
+        Assert.eq(project.toAbsolutePath().normalize(), SkillCommand.homeDirectory(home.toString(), project.toString(), true),
+                "Windows uses the profile directory Java reports");
+        Assert.eq(project.toAbsolutePath().normalize(), SkillCommand.homeDirectory(null, project.toString(), false));
+        Assert.eq(project.toAbsolutePath().normalize(), SkillCommand.homeDirectory("  ", project.toString(), false));
+        Assert.eq(project.toAbsolutePath().normalize(), SkillCommand.homeDirectory("relative/home", project.toString(), false),
+                "a relative HOME is not usable");
+    }
+
     // ------------------------------------------------------------------ uninstall and list
 
     @Test

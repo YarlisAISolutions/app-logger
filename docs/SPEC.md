@@ -650,9 +650,12 @@ Both do the same steps, in this order, and stop at the first failure:
 1. Detect the platform: `linux`/`macos`/`windows` and `x64`/`arm64` (a Rosetta shell on
    Apple silicon is `arm64`). No bundled build (another OS or CPU, musl libc) is an
    error that points to the plain JAR.
-2. Refuse an install directory that exists and is neither empty nor an earlier
-   install (`lib/applogger.jar` is the marker), and refuse `/`, the home directory
-   and similar.
+2. Resolve the install directory to one canonical spelling (absolute, without `.`,
+   `..` or symbolic links in the part that exists), so that two spellings of one
+   directory are one directory. Refuse it when it exists and is neither empty nor
+   an earlier install (`lib/applogger.jar` is the marker), and refuse `/`, the home
+   directory and similar. On Windows, an earlier install whose JAR or runtime image
+   is held open is in use: stop here, before anything is downloaded.
 3. Download `SHA256SUMS`: `<base>/latest/download/SHA256SUMS`, or
    `<base>/download/v<version>/SHA256SUMS` for a pinned version. `<base>` defaults to
    `https://github.com/YarlisAISolutions/app-logger/releases`; it may be another
@@ -670,13 +673,19 @@ Both do the same steps, in this order, and stop at the first failure:
    `bin/applogger version` from there. If it does not run, nothing is replaced.
 6. Put it in place: an earlier install is moved aside, the new one renamed into
    place, the old one deleted. A `conf/applogger.conf` in the old install directory
-   is carried over. On Windows a running App Logger makes the move fail; the
-   installer says so and changes nothing.
+   is carried over. Every directory move is a rename (`install.ps1` uses
+   `Directory.Move`, never `Move-Item`, which would copy and delete file by file
+   when a rename is refused). If the installer stops between the two moves (a
+   failed move, Ctrl+C, a hang-up), the old install is put back; if that is not
+   possible it is kept where it was moved to and the message says where.
 7. Make the command available. `install.sh` links `<bin-dir>/applogger` to the
-   launcher (it leaves an existing non-link file alone) and never edits shell
-   start-up files; when `<bin-dir>` is not on `PATH` it prints the line to add.
-   `install.ps1` appends `<install-dir>\bin` to the **user** `PATH` in the registry,
-   once, preserving the existing value and its type, and updates the current session.
+   launcher. It replaces only a link that points to an App Logger launcher (an
+   earlier install); a file, or a link to anything else, is left alone with a
+   warning. It never edits shell start-up files; when `<bin-dir>` is not on `PATH`
+   it prints the line to add. `install.ps1` appends `<install-dir>\bin` to the
+   **user** `PATH` in the registry, once, preserving the existing value and its
+   type, and updates the current session; if the registry value cannot be read or
+   written it warns and names the folder to add, because the install itself is done.
 8. Print numbered next steps: `applogger setup`, an ad hoc `run`, `skill install`.
    With `--setup` / `-Setup` it starts `applogger setup` on the terminal.
 
@@ -736,12 +745,20 @@ applogger skill show
   once.
 - `install` updates an existing copy (a folder whose `SKILL.md` front matter says
   `name: app-logger`) and accepts an empty folder. A non-empty folder that is not
-  the skill is refused unless `--force`; a file of that name is always refused. It
-  never writes through a symbolic link in place of a skill file. All targets are
-  checked before anything is written.
-- `uninstall` deletes only the files the bundled skill consists of, then the folders
-  that became empty. Other files stay. A folder that is not the skill is left
-  untouched and the exit code is 1.
+  the skill is refused unless `--force`; a file of that name is always refused.
+  The skill folder itself may be a symbolic link (some tools link an agent's folder
+  to a shared copy) and is followed; a symbolic link anywhere below it, a folder or
+  a file, is refused, so nothing outside the skill folder is ever written. All
+  targets are checked before anything is written, including that the nearest
+  existing parent of each is a writable directory; the list of what was installed
+  is printed after the writes.
+- `uninstall` deletes only the files the bundled skill consists of, `SKILL.md` last
+  (it is what marks the folder as the skill, so a removal that stopped halfway can
+  be run again), then the folders that became empty. Other files stay. A folder that
+  is not the skill, or that has a symbolic link below it, is left untouched and the
+  exit code is 1.
+- The home directory is `$HOME` when it is set to an absolute path (outside
+  Windows), otherwise Java's `user.home`: that is where the agents look.
 - `list` prints, per agent, whether it was found, whether the skill is installed
   (for every agent except Claude Code the shared directory counts) and the user-scope
   directory. `show` prints `SKILL.md`.

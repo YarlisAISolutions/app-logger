@@ -86,8 +86,27 @@ final class SkillCommand {
     }
 
     static int run(List<String> rawArgs, PrintStream out, PrintStream err) throws UsageException, IOException {
-        return run(rawArgs, out, err, Path.of(System.getProperty("user.home", ".")).toAbsolutePath(),
-                Path.of("").toAbsolutePath());
+        return run(rawArgs, out, err, homeDirectory(System.getenv("HOME"), System.getProperty("user.home", "."),
+                com.yarlis.applogger.util.Platform.isWindows()), Path.of("").toAbsolutePath());
+    }
+
+    /**
+     * The home directory the coding agents use. Outside Windows that is {@code $HOME}
+     * when it is set, which can differ from Java's {@code user.home} (taken from the
+     * account database): containers, {@code sudo -E}, a test with its own HOME.
+     */
+    static Path homeDirectory(String homeVariable, String userHome, boolean windows) {
+        if (!windows && homeVariable != null && !homeVariable.isBlank()) {
+            try {
+                Path home = Path.of(homeVariable.trim());
+                if (home.isAbsolute()) {
+                    return home.normalize();
+                }
+            } catch (RuntimeException e) {
+                // not a usable path: fall through
+            }
+        }
+        return Path.of(userHome).toAbsolutePath().normalize();
     }
 
     /** Test seam: the home directory and the working directory. */
@@ -184,11 +203,16 @@ final class SkillCommand {
                 return Main.FAILURE;
             }
             for (String file : files) {
-                Path destination = destination(target, file);
-                if (Files.isSymbolicLink(destination)) {
-                    err.println("applogger: refusing to write through a symbolic link: " + destination);
+                Path link = symbolicLinkBelow(target, file);
+                if (link != null) {
+                    err.println("applogger: refusing to write through a symbolic link: " + link);
                     return Main.FAILURE;
                 }
+            }
+            String obstacle = cannotCreate(target);
+            if (obstacle != null) {
+                err.println("applogger: cannot write the skill to " + target + ": " + obstacle);
+                return Main.FAILURE;
             }
         }
 
@@ -196,8 +220,7 @@ final class SkillCommand {
             out.println("No coding agent was found in " + home + "; using the shared directory.");
             out.println("Choose one with --agent " + agentIds() + ".");
         }
-        out.println((dryRun ? "Would install" : "Installed") + " the App Logger skill (" + files.size()
-                + " files) in:");
+        List<String> written = new ArrayList<>();
         for (Map.Entry<Path, Set<String>> entry : targets.directories.entrySet()) {
             Path target = entry.getKey().resolve(SKILL);
             if (!dryRun) {
@@ -207,9 +230,13 @@ final class SkillCommand {
                     Files.write(destination, read(file));
                 }
             }
-            out.println("  " + target + (entry.getValue().isEmpty() ? "" : "   (" + String.join(", ",
+            written.add("  " + target + (entry.getValue().isEmpty() ? "" : "   (" + String.join(", ",
                     entry.getValue()) + ")"));
         }
+        // Reported only now, when it is true.
+        out.println((dryRun ? "Would install" : "Installed") + " the App Logger skill (" + files.size()
+                + " files) in:");
+        written.forEach(out::println);
         if (!dryRun) {
             out.println("Start a new agent session so it picks the skill up, then ask it, for example:");
             out.println("  \"Use App Logger to show me the last 50 lines of /var/log/myapp/app.log\"");
@@ -240,11 +267,24 @@ final class SkillCommand {
                 out.println("Would remove " + target);
                 continue;
             }
+            Path link = null;
+            for (String file : files) {
+                link = link != null ? link : symbolicLinkBelow(target, file);
+            }
+            if (link != null) {
+                err.println("applogger: " + link + " is a symbolic link; " + target + " left untouched");
+                code = Main.FAILURE;
+                continue;
+            }
             // Only the files this version ships are deleted, never a whole tree: anything
-            // the user added to the folder stays.
+            // the user added to the folder stays. SKILL.md goes last: it is what marks the
+            // folder as this skill, so a removal that stops halfway can be run again.
+            List<String> ordered = new ArrayList<>(files);
+            ordered.remove("SKILL.md");
+            ordered.add("SKILL.md");
             Set<Path> parents = new TreeSet<>((a, b) -> b.getNameCount() != a.getNameCount()
                     ? Integer.compare(b.getNameCount(), a.getNameCount()) : a.compareTo(b));
-            for (String file : files) {
+            for (String file : ordered) {
                 Path destination = destination(target, file);
                 Files.deleteIfExists(destination);
                 for (Path parent = destination.getParent(); parent != null && !parent.equals(target);
@@ -384,6 +424,45 @@ final class SkillCommand {
             throw new IOException("unexpected skill file name: " + relative);
         }
         return destination;
+    }
+
+    /**
+     * The first symbolic link on the way from {@code target} down to bundled file
+     * {@code relative}, or {@code null}. The skill folder itself may be a link (some tools
+     * link an agent's folder to a shared copy); nothing below it may be, or writing and
+     * deleting the skill's files would reach into whatever the link points to.
+     */
+    private static Path symbolicLinkBelow(Path target, String relative) throws IOException {
+        Path path = target;
+        for (Path name : target.relativize(destination(target, relative))) {
+            path = path.resolve(name);
+            if (Files.isSymbolicLink(path)) {
+                return path;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Why {@code target} cannot be created or written, or {@code null} when it can: the
+     * nearest thing that exists on the way up must be a writable directory. Checked for
+     * every target before the first file is written.
+     */
+    private static String cannotCreate(Path target) {
+        Path existing = target;
+        while (existing != null && !Files.exists(existing)) {
+            existing = existing.getParent();
+        }
+        if (existing == null) {
+            return "no part of that path exists";
+        }
+        if (!Files.isDirectory(existing)) {
+            return existing + " is not a directory";
+        }
+        if (!Files.isWritable(existing)) {
+            return existing + " is not writable";
+        }
+        return null;
     }
 
     private static boolean isEmpty(Path directory) throws IOException {
