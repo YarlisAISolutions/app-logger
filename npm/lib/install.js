@@ -333,7 +333,8 @@ async function install(settings, upgrade, { platform, arch, env, log }) {
       } catch (error) {
         throw new LauncherError(
           `App Logger in ${dir} could not be replaced; it may be in use.\n` +
-            "  Stop it first ('applogger service stop', or close the window that runs it), then run this again.\n" +
+            `  Stop it first ('"${path.join(dir, 'bin', launcherName(platform))}" service stop', or close the window\n` +
+            '  that runs it), then run this again.\n' +
             `  ${error.message}`,
         );
       }
@@ -395,8 +396,19 @@ async function ensureInstalled(settings, context) {
         ? `replacing App Logger ${current} in ${settings.dir} with ${settings.version}`
         : `App Logger in ${settings.dir} does not run; installing ${settings.version} over it`,
     );
-    const installed = await install(settings, true, context);
-    return { dir: settings.dir, version: installed };
+    try {
+      const installed = await install(settings, true, context);
+      return { dir: settings.dir, version: installed };
+    } catch (error) {
+      // A working install is never held hostage by a failed upgrade (in use, offline,
+      // no such release): otherwise 'service stop' could not run to free it.
+      if (!(error instanceof LauncherError) || !current || settings.pinned) {
+        throw error;
+      }
+      context.log(`could not upgrade to ${settings.version}; using the installed ${current}.`);
+      context.log(error.message);
+      return { dir: settings.dir, version: current };
+    }
   }
   const installed = await install(settings, false, context);
   return { dir: settings.dir, version: installed };

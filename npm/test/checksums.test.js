@@ -100,4 +100,6 @@ test('versions compare by number, and a pre-release is older than its release', 
   assert.ok(compareVersions('1.0.0', '1.0.0-rc.1') > 0);
   assert.ok(compareVersions('1.0.0-rc.1', '1.0.0') < 0);
   assert.ok(compareVersions('1.0.0-rc.2', '1.0.0-rc.1') > 0);
+  assert.ok(compareVersions('1.0.0-rc.10', '1.0.0-rc.9') > 0);
+  assert.ok(compareVersions('1.0.0-rc.1', '1.0.0-rc.1.1') < 0);
 });

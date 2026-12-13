@@ -30,14 +30,14 @@ Needs Node.js 18 or newer, and the `tar` program (part of macOS, of every common
 1. Picks the archive for your OS and CPU, for the release with the same version as this package: `applogger-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows).
 2. Downloads the release's `SHA256SUMS` and then the archive from the project's [GitHub releases](https://github.com/YarlisAISolutions/app-logger/releases), over https. Redirects are followed only to https addresses.
 3. Checks the archive's SHA-256 against `SHA256SUMS` and stops on a mismatch. This catches a damaged or swapped download. It cannot prove who built the release, because the checksums come from the same place as the archive.
-4. Lists the archive's entries and refuses one that would land outside the target directory. Then it unpacks into a temporary directory next to the install directory.
+4. Lists the archive's entries and refuses the archive if a name is absolute or contains `..`. Then it unpacks into a temporary directory next to the install directory and refuses it if a symbolic link points outside.
 5. Runs the new copy once (`applogger version`). A build that does not run on this machine is never installed.
 6. Renames the unpacked directory into place. A failed install leaves nothing behind.
 7. Runs App Logger with your arguments.
 
 **Later runs.** The install is reused and nothing is downloaded. The launcher prints nothing of its own.
 
-**Another version is installed.** An older install is replaced with this package's version; a `conf/applogger.conf` in the install directory is kept. If App Logger runs as a service, restart it afterwards (`applogger service restart`). A newer install is used as it is: the launcher never downgrades, unless you ask for a version with `APPLOGGER_VERSION`.
+**Another version is installed.** An older install is replaced with this package's version; a `conf/applogger.conf` in the install directory is kept. If App Logger runs as a service, restart it afterwards (`applogger service restart`). If the upgrade fails (App Logger is running on Windows, there is no network, the release is missing), the launcher says so and runs the installed version, so `service stop` still works; with `APPLOGGER_VERSION` set it stops instead. A newer install is used as it is: the launcher never downgrades, unless you ask for a version with `APPLOGGER_VERSION`.
 
 The launcher writes its own messages to standard error, so standard output holds only what App Logger wrote.
 

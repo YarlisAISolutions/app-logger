@@ -118,7 +118,25 @@ function compareVersions(a, b) {
   if (leftPre !== rightPre) {
     return leftPre ? -1 : 1;
   }
-  return left.rest < right.rest ? -1 : 1;
+  // Pre-release parts compare as in semver: numbers by value (rc.10 is newer than rc.9).
+  const leftParts = left.rest.split(/[.+-]/);
+  const rightParts = right.rest.split(/[.+-]/);
+  for (let i = 0; i < Math.max(leftParts.length, rightParts.length); i++) {
+    const l = leftParts[i];
+    const r = rightParts[i];
+    if (l === r) {
+      continue;
+    }
+    if (l === undefined || r === undefined) {
+      return l === undefined ? -1 : 1;
+    }
+    const numeric = /^[0-9]+$/;
+    if (numeric.test(l) && numeric.test(r)) {
+      return Number(l) - Number(r);
+    }
+    return l < r ? -1 : 1;
+  }
+  return 0;
 }
 
 module.exports = { isVersion, isSha256, parseSums, findAsset, sha256OfFile, verifyFile, compareVersions };

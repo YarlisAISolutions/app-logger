@@ -165,6 +165,17 @@ test('APPLOGGER_VERSION installs that release and upgrades in place, keeping con
   assert.equal(fs.readFileSync(conf, 'utf8'), '[server]\nport = 9999\n');
 }));
 
+test('an upgrade that fails runs the installed version, so it can still be stopped', withSandbox((box) => {
+  addRelease(box.base, '0.0.1');
+  assert.equal(parsed(box.launch(['x'], { APPLOGGER_VERSION: '0.0.1' })).version, '0.0.1');
+  // this package's own version is not released: the upgrade cannot happen
+  const result = box.launch(['x']);
+  assert.equal(result.status, 0);
+  assert.equal(parsed(result).version, '0.0.1');
+  assert.match(result.stderr, /could not upgrade to .*; using the installed 0\.0\.1/);
+  assert.deepEqual(box.leftovers(), []);
+}));
+
 test('a newer install is kept: this package never downgrades one', withSandbox((box) => {
   addRelease(box.base, '99.0.0');
   assert.equal(parsed(box.launch(['x'], { APPLOGGER_VERSION: '99.0.0' })).version, '99.0.0');

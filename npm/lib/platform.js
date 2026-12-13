@@ -41,6 +41,9 @@ function detectTarget({ platform, arch, env, probes = defaultProbes }) {
     } else if (os === 'windows' && windowsIsArm64(env)) {
       cpu = 'arm64';
     }
+  } else if (os === 'windows' && arch === 'ia32' && windows64(env)) {
+    // 32-bit Node on 64-bit Windows: install the machine's build, as install.ps1 does.
+    cpu = windowsIsArm64(env) ? 'arm64' : 'x64';
   } else {
     throw new LauncherError(`no bundled build for the ${arch} processor. ${PLAIN_JAR}`);
   }
@@ -53,6 +56,12 @@ function detectTarget({ platform, arch, env, probes = defaultProbes }) {
     );
   }
   return { os, arch: cpu, ext: os === 'windows' ? '.zip' : '.tar.gz' };
+}
+
+/** True for a 32-bit process on 64-bit Windows (WOW64 sets PROCESSOR_ARCHITEW6432). */
+function windows64(env) {
+  const value = (env.PROCESSOR_ARCHITEW6432 || '').toUpperCase();
+  return value === 'AMD64' || value === 'ARM64';
 }
 
 function windowsIsArm64(env) {

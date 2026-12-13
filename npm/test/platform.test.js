@@ -23,6 +23,8 @@ test('an x64 Node on an Arm machine installs the arm64 build', () => {
   assert.equal(target('win32', 'x64', { PROCESSOR_ARCHITECTURE: 'ARM64' }).arch, 'arm64');
   assert.equal(target('win32', 'x64', { PROCESSOR_ARCHITECTURE: 'x86', PROCESSOR_ARCHITEW6432: 'ARM64' }).arch, 'arm64');
   assert.equal(target('win32', 'x64', { PROCESSOR_ARCHITECTURE: 'AMD64' }).arch, 'x64');
+  assert.equal(target('win32', 'ia32', { PROCESSOR_ARCHITECTURE: 'x86', PROCESSOR_ARCHITEW6432: 'AMD64' }).arch, 'x64');
+  assert.throws(() => target('win32', 'ia32', { PROCESSOR_ARCHITECTURE: 'x86' }), /no bundled build for the ia32 processor/);
 });
 
 test('an unsupported operating system or processor is refused with the plain JAR as the way out', () => {

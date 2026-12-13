@@ -136,8 +136,14 @@ function httpsDownload(url, dest, options = {}, hops = 0) {
         }
         failed = true;
         res.destroy();
+        // Report the failure only once the partial file is closed: on Windows an
+        // open handle keeps the caller from removing its temporary directory.
+        if (out.closed) {
+          reject(error);
+          return;
+        }
+        out.once('close', () => reject(error));
         out.destroy();
-        reject(error);
       };
       res.on('data', (chunk) => {
         received += chunk.length;
