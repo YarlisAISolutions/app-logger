@@ -218,6 +218,10 @@ public final class Build {
         System.out.println("  JDK     " + Runtime.version() + " (" + System.getProperty("java.home") + ")");
         version = readVersion();
         System.out.println("  version " + version);
+        String ambientClassPath = System.getenv("CLASSPATH");
+        if (ambientClassPath != null && !ambientClassPath.isBlank()) {
+            System.out.println("  note    the CLASSPATH environment variable is set; this build does not use it");
+        }
         for (String target : targets) {
             System.out.println();
             System.out.println("==> " + target);
@@ -251,6 +255,10 @@ public final class Build {
                 "--release", String.valueOf(BASE_RELEASE),
                 "-Xlint:all", "-Werror", "-proc:none",
                 "-encoding", "UTF-8",
+                // Always name the class path. Without -cp javac takes the CLASSPATH of the machine, and one
+                // stale entry there (an IBM Db2 client install can leave one) is a [path] warning that
+                // -Werror turns into a failed build. The project has no dependencies: only its own output.
+                "-cp", classes.toString(),
                 "-d", classes.toString()));
         args.addAll(sources);
         runTool("javac", args);

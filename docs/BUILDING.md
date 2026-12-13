@@ -67,6 +67,7 @@ is passed to the test JVM when it is Java 22 or newer.
 |---|---|
 | `SOURCE_DATE_EPOCH` | build timestamp (seconds since 1970) for `version.properties`, JAR entries (JDK 19+) and `.tar.gz`/`.zip` entries |
 | `GITHUB_SHA` | commit id recorded in `version.properties` (first 12 characters); otherwise `git rev-parse`, else `unknown` |
+| `CLASSPATH` | not used: `javac` and the test JVM get their class path from the build, so a machine-wide `CLASSPATH` (some installers set one, and its entries go stale) cannot change or break the build. The build prints a note when one is set. |
 
 ## Outputs
 
