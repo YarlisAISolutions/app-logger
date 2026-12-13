@@ -43,7 +43,7 @@ public final class ServiceCli {
             "  uninstall  Stop the service and remove its definition",
             "  start      Start the installed service",
             "  stop       Stop the service (always/scheduled: it starts again at the next boot,",
-            "             login or window start)",
+            "             login or window start; on macOS not at a window start)",
             "  restart    Restart the service",
             "  status     Show state, definition and log location",
             "             (exit code 0 running, 3 stopped, 4 not installed)",
@@ -150,6 +150,10 @@ public final class ServiceCli {
         }
         if (options.startMode() != StartMode.SCHEDULED) {
             if (options.window != null || options.days != null) {
+                if (options.start == null) {
+                    throw usage("--days needs --window HH:MM-HH:MM, for example"
+                            + " --window 08:00-18:00 --days mon-fri.");
+                }
                 throw usage((options.window != null ? "--window" : "--days") + " only applies to --start scheduled"
                         + " (given: --start " + options.startMode().id() + ").");
             }
@@ -397,7 +401,15 @@ public final class ServiceCli {
             out.println("Removed the existing " + superseded.mechanism(spec) + " "
                     + superseded.definitionLocation(spec) + ": this install replaces it.");
         }
-        manager.install(spec);
+        try {
+            manager.install(spec);
+        } catch (ServiceException e) {
+            if (superseded != null) {
+                out.println("The previous " + superseded.mechanism(spec) + " is already removed and nothing"
+                        + " replaced it. Fix the problem below and run install again.");
+            }
+            throw e;
+        }
         out.println("Installed App Logger service '" + spec.name() + "' as a " + manager.mechanism(spec)
                 + (spec.startMode() == StartMode.ON_DEMAND ? ". It is not running." : " and started it."));
         out.println("  Starts:     " + startSummary(ctx, spec));

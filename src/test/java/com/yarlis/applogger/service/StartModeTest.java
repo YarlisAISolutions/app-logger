@@ -47,7 +47,7 @@ public final class StartModeTest {
         Assert.eq(2, f.run("install", "--start", "on-demand", "--window", "08:00-18:00", "--config", f.config.toString()));
         Assert.contains(f.err(), "--window only applies to --start scheduled (given: --start on-demand).");
         Assert.eq(2, f.run("install", "--days", "mon-fri", "--config", f.config.toString()));
-        Assert.contains(f.err(), "--days only applies to --start scheduled (given: --start always).");
+        Assert.contains(f.err(), "--days needs --window HH:MM-HH:MM");
         Assert.eq(2, f.run("install", "--window", "8-18", "--config", f.config.toString()));
         Assert.contains(f.err(), "Invalid run window '8-18'");
         Assert.eq(2, f.run("start", "--start", "on-demand"));

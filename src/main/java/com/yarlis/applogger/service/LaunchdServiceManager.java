@@ -124,6 +124,8 @@ final class LaunchdServiceManager implements ServiceManager {
         String label = ServiceNames.launchdLabel(spec.name());
         // KeepAlive would restart a killed process, so stopping means unloading. The
         // plist stays: it is loaded again at the next login/boot or 'service start'.
+        // Unloading also drops a scheduled job's StartCalendarInterval, so on macOS a
+        // stopped scheduled service does not come back at its next window start.
         for (String domain : loadedDomains(spec)) {
             bootout(domain, label);
         }

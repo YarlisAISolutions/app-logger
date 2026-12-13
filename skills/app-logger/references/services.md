@@ -19,7 +19,7 @@ applogger service print     [--scope …] [--name NAME] [--config FILE]
 | `--config FILE` | Config file for `install` and `print`. Give a full path. |
 | `--start always` | Default. Starts at boot or login, is started by `install`, restarted if it stops. |
 | `--start on-demand` | Registered only. Runs after `applogger service start` until `stop` or a machine restart. |
-| `--start scheduled` | Runs inside `--window HH:MM-HH:MM` (local time; `22:00-06:00` ends the next day) on `--days` (`mon-fri`, `mon,wed`, default `daily`), then exits by itself. |
+| `--start scheduled` | Runs inside `--window HH:MM-HH:MM` (local time; `22:00-06:00` ends the next day) on `--days` (`mon-fri`, `mon,wed`, default `daily`), then exits by itself. After `stop`, macOS skips window starts until `start`, a boot or a login. |
 | `--mode auto\|native\|task` | Windows only: a native Windows service (system scope) or a Task Scheduler task. |
 | `--run-as USER[:GROUP]` | Linux/macOS system scope: run as this account instead of root. |
 | `--dry-run` | With `install`: show what would be done, change nothing. |

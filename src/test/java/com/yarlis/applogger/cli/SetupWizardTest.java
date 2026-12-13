@@ -134,7 +134,7 @@ public class SetupWizardTest {
             Assert.contains(failed.out(), "When should the service run?");
             Assert.eq(List.of("install", "--scope", "user", "--config", target.toString(), "--start", "always"),
                     calls.get(0));
-            Assert.contains(failed.err(), "applogger service install --scope user --config \"" + target + "\"\n");
+            Assert.contains(failed.err(), "applogger service install --scope user --config \"" + target + "\"" + System.lineSeparator());
             Assert.isTrue(Files.exists(target), "config saved even though the install failed");
 
             result.set(0);

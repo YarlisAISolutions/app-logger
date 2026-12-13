@@ -510,7 +510,9 @@ applogger service print     [--scope …] [--name NAME] [--config FILE] [--mode 
   - `scheduled`: needs `--window`; `--window` alone implies it; `--window`/`--days`
     with another mode is a usage error. The service command line gets
     `--window <HH:MM-HH:MM> --days <list>` (§7), so App Logger ends itself with exit
-    code 0 outside the window. The OS starts it at boot/login and at each window
+    code 0 outside the window. `service stop` leaves the schedule armed on systemd and
+    Windows; on launchd it unloads the job, so the next window start is skipped until
+    `service start`, a boot or a login. The OS starts it at boot/login and at each window
     start: systemd `<name>.timer` (`SystemdTimer.render`: `OnCalendar=[Mon,…] *-*-*
     HH:MM:00`, `Persistent=true`, `WantedBy=timers.target`; enabled together with the
     unit; removed by `uninstall` and by a later install with another mode); launchd

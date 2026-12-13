@@ -156,7 +156,7 @@ applogger service help      (also: applogger help service)
 | `install` | Writes the definition, enables start at boot/login, starts the service now. Re-running it replaces the definition and restarts the service. `--start on-demand` and `--start scheduled` change this: see [When the service runs](#when-the-service-runs). |
 | `uninstall` | Stops the service and removes its definition. Your config and logs stay. Prints "is not installed; nothing to do" if there is nothing to remove. |
 | `start` | Starts the installed service. |
-| `stop` | Stops it. An always-on service starts again at the next boot or login, a scheduled one also at its next window start, an on-demand one only when you start it. |
+| `stop` | Stops it. An always-on service starts again at the next boot or login, a scheduled one also at its next window start (not on macOS: there it needs `start`, a boot or a login), an on-demand one only when you start it. |
 | `restart` | Stops and starts it. |
 | `status` | Prints state, definition location, log location and health URL. |
 | `print` | Prints the definition `install` would write. Changes nothing. |
@@ -224,7 +224,8 @@ Installed App Logger service 'applogger' as a launchd agent. It is not running.
   `--window 22:00-06:00 --days fri` runs from Friday 22:00 to Saturday 06:00.
 - `--days`: three-letter or full English day names, separated by commas, with ranges
   (`mon-fri`; `fri-mon` wraps over the weekend), or `daily`. Default `daily`.
-- Start and end must differ. To run all day on some days only, use `00:00-23:59`.
+- Start and end must differ. The closest to all day on some days only is `00:00-23:59`: the end is not part of the window, so the service is down for the last minute of each day.
+- `service stop` on a scheduled service: on Linux and Windows it starts again at the next window start. On macOS a stopped scheduled service stays stopped until `service start` or the next boot or login: stopping unloads the launchd job, and its calendar trigger with it.
 - Times follow the machine's time zone, including daylight-saving changes.
 
 ### How a schedule is carried out

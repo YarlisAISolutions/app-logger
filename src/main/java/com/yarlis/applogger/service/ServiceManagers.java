@@ -118,6 +118,9 @@ final class ServiceManagers {
         }
         ServiceManager other = chosen instanceof WindowsNativeServiceManager
                 ? new WindowsTaskServiceManager(ctx) : new WindowsNativeServiceManager(ctx);
-        return other.status(spec).state() == ServiceStatus.State.NOT_INSTALLED ? null : other;
+        // Only a definition that is known to exist is replaced: UNKNOWN means the query
+        // failed, and removing on a guess would fail the install for the wrong reason.
+        ServiceStatus.State state = other.status(spec).state();
+        return state == ServiceStatus.State.RUNNING || state == ServiceStatus.State.STOPPED ? other : null;
     }
 }

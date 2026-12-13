@@ -849,7 +849,7 @@ WantedBy=multi-user.target
 
 `service status` exit codes: `0` running, `3` installed but stopped, `4` not installed, `1` state unknown. Scripts can rely on them.
 
-`stop` stops the service until the next boot or login (for a scheduled service also the next window start); it does not disable it. An on-demand service stays stopped until you start it. Use `uninstall` to remove it for good.
+`stop` stops the service until the next boot or login (for a scheduled service also the next window start, except on macOS); it does not disable it. On macOS a stopped scheduled service stays stopped until `service start` or the next boot or login: stopping unloads the launchd job, and its calendar trigger with it. An on-demand service stays stopped until you start it. Use `uninstall` to remove it for good.
 
 ### Windows: native service from pure Java
 

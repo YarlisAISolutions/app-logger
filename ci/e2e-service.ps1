@@ -294,8 +294,10 @@ try {
     if (-not (Wait-Down 30)) { Fail "the on-demand service still answers 30s after stop" }
 
     $now = Get-Date
-    $inside = '{0:HH:mm}-{1:HH:mm}' -f $now.AddHours(-1), $now.AddHours(2)
-    $outside = '{0:HH:mm}-{1:HH:mm}' -f $now.AddHours(2), $now.AddHours(3)
+    # 'HH\:mm' with the invariant culture: a bare ':' is the culture's time separator.
+    function Format-Clock([datetime]$time) { $time.ToString('HH\:mm', [cultureinfo]::InvariantCulture) }
+    $inside = "$(Format-Clock $now.AddHours(-1))-$(Format-Clock $now.AddHours(2))"
+    $outside = "$(Format-Clock $now.AddHours(2))-$(Format-Clock $now.AddHours(3))"
     if ($Mode -eq 'native') {
         Log "install --start scheduled with --mode native (expect: refused, exit code 2)"
         $result = Invoke-Service @('install', '--start', 'scheduled', '--window', $inside, '--config', $Config)
