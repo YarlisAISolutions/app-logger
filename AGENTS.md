@@ -47,8 +47,11 @@ methods annotated `@Test`, assertions from `Assert`, temp files from `Temp`.
 - Service changes must keep the pure renderers (`SystemdUnit`, `LaunchdPlist`,
   `WindowsTaskXml`, `WindowsServiceScript`) unit-testable on every OS, and the CI
   end-to-end scripts in `ci/` green on all six runners.
-- Version lives in the `VERSION` file; `.claude-plugin/plugin.json` carries the same
-  number (a test checks it). Releases are cut by pushing a `vX.Y.Z` tag.
+- Version lives in the `VERSION` file; `.claude-plugin/plugin.json` and
+  `npm/package.json` carry the same number (a test checks it). Releases are cut by
+  pushing a `vX.Y.Z` tag.
+- `npm/` is the `npx` launcher: plain Node.js, no npm dependencies, tested with
+  `node --test` in `npm/`. It is one more way in; the Java build and tests never need Node.
 
 ## Layout
 
@@ -61,6 +64,7 @@ src/test/java             tests + test kit
 src/dist                  launchers and example config for release archives
 skills/app-logger         agent skill (SKILL.md + references), bundled into the JAR
 install.sh, install.ps1   one-line installers (macOS/Linux, Windows)
+npm/                      npx launcher (@yarlisai/app-logger), no dependencies
 .claude-plugin/           Claude Code plugin and marketplace manifests
 ci/                       smoke, installer and service end-to-end scripts
 brand/                    logo and brand guide

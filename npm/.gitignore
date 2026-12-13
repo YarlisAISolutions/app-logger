@@ -1,0 +1,5 @@
+# Copied from the repository root by scripts/prepack.js when the package is packed.
+/LICENSE
+/NOTICE
+*.tgz
+node_modules/

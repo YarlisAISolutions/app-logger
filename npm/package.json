@@ -1,0 +1,42 @@
+{
+  "name": "@yarlisai/app-logger",
+  "version": "0.1.0",
+  "description": "Run App Logger with npx: installs the release archive (it bundles its own Java runtime) to a stable per-user directory, verifies its SHA-256 and runs it.",
+  "keywords": [
+    "logs",
+    "tail",
+    "log-viewer",
+    "http",
+    "java",
+    "cli"
+  ],
+  "homepage": "https://github.com/YarlisAISolutions/app-logger/tree/main/npm#readme",
+  "bugs": "https://github.com/YarlisAISolutions/app-logger/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YarlisAISolutions/app-logger.git",
+    "directory": "npm"
+  },
+  "license": "Apache-2.0",
+  "author": "Sireesh Yarlagadda (Yarlis AI Solutions)",
+  "bin": {
+    "applogger": "bin/applogger.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "prepack": "node scripts/prepack.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
