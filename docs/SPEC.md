@@ -57,7 +57,11 @@ app-logger/
 │   └─ …/*Test.java                      tests, same package as the code under test
 ├─ src/dist/bin/applogger, applogger.bat launchers (DevOps)
 ├─ src/dist/conf/applogger.conf.example  annotated example config (Core)
-├─ ci/                                   smoke + service e2e scripts (DevOps, Platform)
+├─ skills/app-logger/                    agent skill: SKILL.md + references/ (§12)
+├─ install.sh, install.ps1               one-line installers (§12)
+├─ .claude-plugin/                       Claude Code plugin + marketplace manifests (§12)
+├─ AGENTS.md, CLAUDE.md                  project rules for coding agents (identical below the title)
+├─ ci/                                   smoke, installer + service e2e scripts (DevOps, Platform)
 ├─ brand/                                logo, palette, brand guide (Designer)
 ├─ docs/                                 SPEC.md, RESEARCH.md, guides
 └─ .github/workflows/                    ci.yml, release.yml (DevOps)
@@ -407,6 +411,7 @@ applogger [command] [options]
   tail     [--config FILE] <source> | --file PATH [--lines N]
                                       Print the last lines once and exit
   service  <install|uninstall|start|stop|restart|status|print> …   (see §8)
+  skill    <list|install|uninstall|show> …   Install the agent skill (see §12)
   version                             Print version, Java, OS
   help     [command]
 ```
@@ -606,9 +611,15 @@ applogger-<version>-<os>-<arch>/
 - `<os>` ∈ `linux`, `macos`, `windows`; `<arch>` ∈ `x64`, `arm64`.
 - CI matrix: `ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`, `macos-15-intel`,
   `windows-latest`, `windows-11-arm`. Each job builds, runs unit tests, builds the
-  dist, smoke-tests the bundled launcher and runs the service end-to-end script.
-  A compatibility job runs the test suite on Java 17 and 21. Releases are published
-  only from `vX.Y.Z` tags whose commit is on `main` and matches `VERSION`.
+  dist, smoke-tests the bundled launcher and runs the installer and the service
+  end-to-end scripts. A compatibility job runs the test suite on Java 17 and 21, and
+  a lint job runs `shellcheck` on the installer, the launcher and the CI scripts.
+  Releases are published only from `vX.Y.Z` tags whose commit is on `main` and
+  matches `VERSION`.
+- The build copies `skills/app-logger/**` into the JAR under
+  `com/yarlis/applogger/skill/app-logger/` and writes
+  `com/yarlis/applogger/skill/index.txt` (one `/`-separated relative path per line,
+  sorted). A missing `skills/app-logger/SKILL.md` fails the build.
 
 ## 11. Brand
 
@@ -621,3 +632,168 @@ applogger-<version>-<os>-<arch>/
 - Type: Inter (UI) and JetBrains Mono (logs, code), with system fallbacks — the
   dashboard loads **no remote fonts or scripts**.
 - Voice: direct, technical, confident. No filler.
+
+## 12. Installers and agent skill
+
+### One-line installers
+
+`install.sh` (POSIX `sh`; macOS and Linux) and `install.ps1` (Windows PowerShell 5.1
+and PowerShell 7) at the repository root. Documented use:
+
+```text
+curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh | sh
+irm https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.ps1 | iex
+```
+
+Both do the same steps, in this order, and stop at the first failure:
+
+1. Detect the platform: `linux`/`macos`/`windows` and `x64`/`arm64` (a Rosetta shell on
+   Apple silicon is `arm64`). No bundled build (another OS or CPU, musl libc) is an
+   error that points to the plain JAR.
+2. Resolve the install directory to one canonical spelling (absolute, without `.`,
+   `..` or symbolic links in the part that exists), so that two spellings of one
+   directory are one directory. Refuse it when it exists and is neither empty nor
+   an earlier install (`lib/applogger.jar` is the marker), and refuse `/`, the home
+   directory and similar. On Windows, an earlier install whose JAR or runtime image
+   is held open is in use: stop here, before anything is downloaded.
+3. Download `SHA256SUMS`: `<base>/latest/download/SHA256SUMS`, or
+   `<base>/download/v<version>/SHA256SUMS` for a pinned version. `<base>` defaults to
+   `https://github.com/YarlisAISolutions/app-logger/releases`; it may be another
+   `https` URL, a `file://` URL or a local directory with the same layout. The line
+   whose name is `applogger-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) gives
+   the version and the expected checksum. The name must be a release file name
+   (the version part matches `N.N.N` with an optional suffix) and the checksum 64
+   hex digits; anything else is an error. This is how "latest" is resolved: no API
+   call and no redirect parsing.
+4. Download `<base>/download/v<version>/<archive>` and compare its SHA-256. A
+   mismatch is an error. With `--archive FILE` / `-Archive FILE` steps 3 and 4 are
+   replaced by that file, checked against `FILE.sha256` when it exists (a warning
+   says so when it does not).
+5. Unpack into a staging directory **next to** the install directory, and run
+   `bin/applogger version` from there. If it does not run, nothing is replaced.
+6. Put it in place: an earlier install is moved aside, the new one renamed into
+   place, the old one deleted. A `conf/applogger.conf` in the old install directory
+   is carried over. Every directory move is a rename (`install.ps1` uses
+   `Directory.Move`, never `Move-Item`, which would copy and delete file by file
+   when a rename is refused). If the installer stops between the two moves (a
+   failed move, Ctrl+C, a hang-up), the old install is put back; if that is not
+   possible it is kept where it was moved to and the message says where.
+7. Make the command available. `install.sh` links `<bin-dir>/applogger` to the
+   launcher. It replaces only a link that points to an App Logger launcher (an
+   earlier install); a file, or a link to anything else, is left alone with a
+   warning. `install.ps1` appends `<install-dir>\bin` to the **user** `PATH` in the
+   registry, once, preserving the existing value and its type, and updates the
+   current session; if the registry value cannot be read or written it warns and
+   names the folder to add, because the install itself is done.
+
+   When `<bin-dir>` is not on `PATH`, `install.sh` adds it for new terminals by
+   appending two lines, a comment `# Added by the App Logger installer (…)` and
+   `export PATH="<bin-dir>:$PATH"`, to the start-up file of the user's shell
+   (`$SHELL`): `~/.zshrc` (`$ZDOTDIR` honoured) for zsh; for bash `~/.bashrc`, and
+   on macOS, where terminals start login shells, the file bash itself reads: the
+   first that exists of `~/.bash_profile`, `~/.bash_login` and `~/.profile`, or a
+   new `~/.bash_profile` when none exists (never a new `~/.bash_profile` next to an
+   existing `~/.bash_login`, which bash would then stop reading); `~/.profile` for
+   any other shell. For fish it writes
+   `~/.config/fish/conf.d/applogger.fish` (`$XDG_CONFIG_HOME` honoured) with the
+   fish syntax. A `<bin-dir>` below the home directory is written as `$HOME/…`. The
+   line is added once: a file that already has it is left as it is. `PATH` is the
+   only variable involved; nothing else (no `JAVA_HOME`) is needed. The start-up
+   file is **not** touched, and the line to add is printed instead, when:
+   `--no-path-update` or `APPLOGGER_NO_PATH_UPDATE` is set (`0`, `false`, `no` and
+   `off` mean "do update"); `<bin-dir>` is already on `PATH`; it runs as root under
+   `sudo` (`SUDO_USER` set: the home directory may be another user's); the directory
+   name has a character outside `A-Z a-z 0-9 _ . / space + @ % , = -` (only plain
+   text is ever written into a shell file); or the file cannot be written. The
+   printed line is for the same file the installer would have changed. A script
+   cannot change the environment of the terminal that started it, so the installer
+   also prints the command for the current terminal, and uses the full path in the
+   next steps it prints.
+8. Print numbered next steps: `applogger setup`, an ad hoc `run`, `skill install`.
+   With `--setup` / `-Setup` it starts `applogger setup` on the terminal.
+
+| | `install.sh` | `install.ps1` | Environment |
+|---|---|---|---|
+| Version | `--version X.Y.Z` | `-Version X.Y.Z` | `APPLOGGER_VERSION` |
+| Install directory | `--dir DIR` (default `~/.local/share/applogger`) | `-InstallDir DIR` (default `%LOCALAPPDATA%\Programs\AppLogger`) | `APPLOGGER_INSTALL_DIR` |
+| Command link directory | `--bin-dir DIR` (default `~/.local/bin`) | — | `APPLOGGER_BIN_DIR` |
+| Leave `PATH` alone | `--no-path-update` | `-NoPathUpdate` | `APPLOGGER_NO_PATH_UPDATE` |
+| Mirror | `--base-url URL` | `-BaseUrl URL` | `APPLOGGER_BASE_URL` |
+| Offline archive | `--archive FILE` | `-Archive FILE` | — |
+| Guided setup afterwards | `--setup` | `-Setup` | — |
+| Errors only | `--quiet` | `-Quiet` | — |
+
+Rules: no administrator rights are needed or requested; nothing outside the install
+directory, the command link and the one `PATH` entry (a line in the shell start-up
+file; on Windows the user `PATH`) is changed; nothing is
+executed from the download except `applogger version`; `install.sh` defines only
+functions until its last line, so a truncated download runs nothing; `install.ps1`
+runs inside one script block and leaves no variables in the session; both are plain
+ASCII. The checksum protects against a damaged or substituted download, not against
+a compromised release: `SHA256SUMS` comes from the same origin as the archive.
+Transport: with curl, `install.sh` allows only HTTPS, also for redirects
+(`--proto`, `--proto-redir`), and passes `--no-insecure`, so an `insecure` line in
+`~/.curlrc` cannot switch certificate checks off; the rest of `~/.curlrc` (a proxy,
+a CA bundle) still applies. With wget it relies on wget's own defaults, which do not
+limit redirects to HTTPS; curl is used when both are present. `install.ps1` resolves
+an install folder that is a junction or symbolic link to the folder it points to.
+`APPLOGGER_DOWNLOADER=curl|wget` forces the download tool of `install.sh` (tests).
+
+### Agent skill
+
+`skills/app-logger/` is an Agent Skill (agentskills.io): `SKILL.md` with YAML front
+matter (`name: app-logger`, equal to the folder name; `description` of at most 1024
+characters that says what it does and when to use it) and `references/*.md`, one
+level deep, each linked from `SKILL.md`, which stays under 500 lines. It describes
+only behaviour that this specification defines, and names only commands that exist.
+
+`applogger skill` installs the copy bundled in the JAR (§10):
+
+```text
+applogger skill list
+applogger skill install   [--agent NAME[,NAME…]] [--scope user|project] [--dir DIR] [--force] [--dry-run]
+applogger skill uninstall [--agent NAME[,NAME…]] [--scope user|project] [--dir DIR] [--dry-run]
+applogger skill show
+```
+
+| `--agent` | User scope (below the home directory) | Project scope (below the current directory) | Found when the home directory has |
+|---|---|---|---|
+| `claude` | `.claude/skills` | `.claude/skills` | `.claude` |
+| `codex` | `.agents/skills` | `.agents/skills` | `.codex` |
+| `cursor` | `.cursor/skills` | `.cursor/skills` | `.cursor` |
+| `gemini` | `.gemini/skills` | `.gemini/skills` | `.gemini` |
+| `copilot` | `.copilot/skills` | `.github/skills` | `.copilot` |
+| `agents` | `.agents/skills` | `.agents/skills` | — |
+
+- The skill is written to `<skills directory>/app-logger/`. `--scope` defaults to
+  `user`. `--dir DIR` names a skills directory directly (`~` allowed) and excludes
+  `--agent` and `--scope`.
+- `--agent` may be repeated or comma-separated. `all` is every row. `auto` (the
+  default) is `claude` when Claude Code is found, plus `agents` when Codex, Cursor,
+  Gemini CLI or GitHub Copilot is found (they all read the shared directory); when
+  nothing is found it is `agents`, and the output says so. Each directory is written
+  once.
+- `install` updates an existing copy (a folder whose `SKILL.md` front matter says
+  `name: app-logger`) and accepts an empty folder. A non-empty folder that is not
+  the skill is refused unless `--force`; a file of that name is always refused.
+  The skill folder itself may be a symbolic link (some tools link an agent's folder
+  to a shared copy) and is followed; a symbolic link anywhere below it, a folder or
+  a file, is refused, so nothing outside the skill folder is ever written. All
+  targets are checked before anything is written, including that the nearest
+  existing parent of each is a writable directory; the list of what was installed
+  is printed after the writes.
+- `uninstall` deletes only the files the bundled skill consists of, `SKILL.md` last
+  (it is what marks the folder as the skill, so a removal that stopped halfway can
+  be run again), then the folders that became empty. Other files stay. A folder that
+  is not the skill, or that has a symbolic link below it, is left untouched and the
+  exit code is 1.
+- The home directory is `$HOME` when it is set to an absolute path (outside
+  Windows), otherwise Java's `user.home`: that is where the agents look.
+- `list` prints, per agent, whether it was found, whether the skill is installed
+  (for every agent except Claude Code the shared directory counts) and the user-scope
+  directory. `show` prints `SKILL.md`.
+- Exit codes: `0` success, `1` refused or I/O failure, `2` usage error.
+
+`.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` make the
+repository a Claude Code plugin (name `app-logger`, source `./`, skills from
+`skills/`). `plugin.json` carries the version of the `VERSION` file.

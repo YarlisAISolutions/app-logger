@@ -38,10 +38,17 @@ methods annotated `@Test`, assertions from `Assert`, temp files from `Temp`.
 - New config keys: add to `docs/SPEC.md` §3, the parser, `conf/applogger.conf.example`,
   the README reference table and a test.
 - New HTTP routes: add to `docs/SPEC.md` §6, the router, `docs/API.md` and a test.
+- CLI, config or API changes: update the agent skill in `skills/app-logger` in the same
+  PR. It is what AI coding agents read, and the build bundles it into the JAR.
+- Installers: `install.sh` stays POSIX `sh` (shellcheck runs in CI), `install.ps1`
+  stays compatible with Windows PowerShell 5.1, and `ci/e2e-install.*` stay green.
+- `AGENTS.md` is this file for other coding agents. Keep the two identical below the
+  title line (a test checks it).
 - Service changes must keep the pure renderers (`SystemdUnit`, `LaunchdPlist`,
   `WindowsTaskXml`, `WindowsServiceScript`) unit-testable on every OS, and the CI
   end-to-end scripts in `ci/` green on all six runners.
-- Version lives in the `VERSION` file. Releases are cut by pushing a `vX.Y.Z` tag.
+- Version lives in the `VERSION` file; `.claude-plugin/plugin.json` carries the same
+  number (a test checks it). Releases are cut by pushing a `vX.Y.Z` tag.
 
 ## Layout
 
@@ -52,7 +59,10 @@ src/main/java22           Java 22+ overlay (multi-release JAR)
 src/main/resources        dashboard assets
 src/test/java             tests + test kit
 src/dist                  launchers and example config for release archives
-ci/                       smoke and service end-to-end scripts
+skills/app-logger         agent skill (SKILL.md + references), bundled into the JAR
+install.sh, install.ps1   one-line installers (macOS/Linux, Windows)
+.claude-plugin/           Claude Code plugin and marketplace manifests
+ci/                       smoke, installer and service end-to-end scripts
 brand/                    logo and brand guide
 docs/                     spec, research, guides
 ```

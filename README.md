@@ -35,6 +35,7 @@ App Logger is one JAR with no third-party libraries. Release archives bundle a s
 - [HTTP API](#http-api)
 - [Dashboard](#dashboard)
 - [Run it as a background service](#run-it-as-a-background-service)
+- [Use it with AI coding agents](#use-it-with-ai-coding-agents)
 - [CLI reference](#cli-reference)
 - [Security model](#security-model)
 - [Platform support](#platform-support)
@@ -76,7 +77,78 @@ The landscape and the reasons behind each design decision are in [docs/RESEARCH.
 
 ## Quick start
 
-Pick one of three ways. Each ends with App Logger listening on `http://127.0.0.1:8765/`.
+### Install in one line
+
+**macOS and Linux:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.ps1 | iex
+```
+
+Then follow the guided setup. It asks which log files to tail, the port, who may connect and how to run it (in the foreground or as a background service), and every question has a default:
+
+```sh
+applogger setup
+```
+
+What the installer does, and does not do:
+
+- It picks the archive for your OS and CPU, which bundles its own Java runtime, and downloads it from this repository's [releases](https://github.com/YarlisAISolutions/app-logger/releases).
+- It checks the archive's SHA-256 against the release's `SHA256SUMS` and stops on a mismatch. That catches a damaged or swapped download. It cannot prove who built the release, because the checksums come from the same place as the archive.
+- It runs the new version once (`applogger version`) before it replaces an existing install, so a build that does not run on your machine never overwrites one that does.
+- It needs no administrator rights. It installs to `~/.local/share/applogger` and links the command into `~/.local/bin` (Windows: `%LOCALAPPDATA%\Programs\AppLogger`).
+- It puts the command on your `PATH`, which is the only environment variable App Logger needs: there is no `JAVA_HOME` to set, because the archive brings its own Java.
+
+  | OS | What it changes | When `applogger` works |
+  |---|---|---|
+  | Windows | Adds `…\AppLogger\bin` to your **user** `PATH` (registry), once, keeping what is there. | In the same PowerShell window right away, and in every new window. |
+  | macOS | If `~/.local/bin` is not on the `PATH`: adds one `export PATH=…` line to `~/.zshrc` (zsh), or for bash to the login file bash reads (`~/.bash_profile`, else `~/.bash_login`, else `~/.profile`). | In every new terminal. |
+  | Linux | The same, in `~/.bashrc` (bash), `~/.zshrc` (zsh) or `~/.profile`; for fish, `~/.config/fish/conf.d/applogger.fish`. Many distributions already have `~/.local/bin` on the `PATH`, and then nothing is changed. | In every new terminal, or at once when it was already on the `PATH`. |
+
+  On macOS and Linux a script cannot change the terminal it was started from, so for that one window the installer prints the line to run (`export PATH="$HOME/.local/bin:$PATH"`), and every command it suggests uses the full path, so it works immediately either way. The line is added once, never twice. Use `--no-path-update` (Windows: `-NoPathUpdate`) to leave your `PATH` alone; it is also left alone under `sudo`, where the home directory can be someone else's.
+- Running it again upgrades in place and keeps a `conf/applogger.conf` in the install directory. On Windows it refuses to replace an App Logger that is running and tells you to stop it first.
+
+Options go after `sh -s --`, or in environment variables:
+
+| `install.sh` | `install.ps1` | Environment variable | Meaning |
+|---|---|---|---|
+| `--version 0.1.0` | `-Version 0.1.0` | `APPLOGGER_VERSION` | Install this release instead of the latest. |
+| `--dir DIR` | `-InstallDir DIR` | `APPLOGGER_INSTALL_DIR` | Install directory. |
+| `--bin-dir DIR` | | `APPLOGGER_BIN_DIR` | Where the `applogger` command link goes. |
+| `--no-path-update` | `-NoPathUpdate` | `APPLOGGER_NO_PATH_UPDATE=1` | Leave the `PATH` alone (shell start-up file; on Windows the user `PATH`). |
+| `--base-url URL` | `-BaseUrl URL` | `APPLOGGER_BASE_URL` | A release mirror: an `https` URL or a local directory laid out like the releases page. |
+| `--archive FILE` | `-Archive FILE` | | Install an archive you already downloaded (offline). A `FILE.sha256` next to it is checked. |
+| `--setup` | `-Setup` | | Start `applogger setup` when the install is done. |
+| `--quiet` | `-Quiet` | | Print errors only. |
+
+```sh
+# a pinned version, then straight into the guided setup
+curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh | sh -s -- --version 0.1.0 --setup
+
+# system-wide, root-owned (what a system service requires)
+curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh | sudo sh -s -- --dir /opt/applogger --bin-dir /usr/local/bin
+```
+
+```powershell
+# with arguments, run the script as a block instead of piping it to iex
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.ps1))) -Version 0.1.0 -Setup
+```
+
+Prefer to read a script before you run it? Download it, read it, then run it: `curl -fsSLO https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh && less install.sh && sh install.sh`.
+
+To uninstall: `applogger service uninstall` if you installed a service, then delete the install directory and the `~/.local/bin/applogger` link, and remove the line marked `# Added by the App Logger installer` from your shell start-up file (Windows: delete the folder and remove its `bin` entry from your user `PATH`).
+
+Alpine Linux (musl) and other platforms without a bundled build: use the [plain JAR](#b-plain-jar-your-own-java-17-or-newer).
+
+### Other ways to install
+
+Each ends with App Logger listening on `http://127.0.0.1:8765/`.
 
 ### a) Release archive (bundled Java, nothing to install)
 
@@ -776,6 +848,52 @@ If `/run/systemd/system` does not exist or `systemctl` is not on the `PATH`, `in
 
 The full matrix, generated definitions for every OS, multiple instances, upgrades and service troubleshooting are in [docs/SERVICES.md](docs/SERVICES.md).
 
+## Use it with AI coding agents
+
+App Logger ships an **agent skill**: a folder with a `SKILL.md` in the open [Agent Skills](https://agentskills.io) format. It teaches a coding agent how to install, configure, run and query App Logger, so you can say "tail the Tomcat log and show me the errors from the last scan" and the agent knows the commands, the config syntax and the HTTP API. The skill is in [`skills/app-logger`](skills/app-logger) and is also bundled inside the JAR.
+
+Install it with App Logger itself. No network, no Node.js, and it always matches your App Logger version:
+
+```sh
+applogger skill install          # for the agents found in your home directory
+applogger skill list             # which agents were found, and where the skill goes
+```
+
+| Agent | `--agent` | For you, in every project | For one project (`--scope project`) |
+|---|---|---|---|
+| Claude Code | `claude` | `~/.claude/skills/` | `.claude/skills/` |
+| OpenAI Codex | `codex` | `~/.agents/skills/` | `.agents/skills/` |
+| Cursor | `cursor` | `~/.cursor/skills/` | `.cursor/skills/` |
+| Gemini CLI | `gemini` | `~/.gemini/skills/` | `.gemini/skills/` |
+| GitHub Copilot | `copilot` | `~/.copilot/skills/` | `.github/skills/` |
+| Shared directory | `agents` | `~/.agents/skills/` | `.agents/skills/` |
+
+- The shared `.agents/skills` directory is read by Codex, Cursor, Gemini CLI, GitHub Copilot and other agents, so `applogger skill install` (the default, `--agent auto`) writes at most two copies: one for Claude Code if it is installed, one shared copy for the rest. If it finds no agent it uses the shared directory.
+- `--agent all` writes every directory in the table. `--dir DIR` writes into any other skills directory, for an agent that is not listed.
+- `--scope project` puts the skill into the current directory, so you can commit it and share it with your team.
+- Installing again updates the copy. `applogger skill uninstall` removes exactly the files it installed. `--dry-run` shows what would happen.
+- `applogger skill show` prints `SKILL.md`, for an agent that takes instructions as text.
+
+Other ways to get the same skill:
+
+```sh
+# Claude Code plugin (Claude Code 2.1.275 or later)
+/plugin install app-logger --marketplace YarlisAISolutions/app-logger
+
+# GitHub CLI
+gh skill install YarlisAISolutions/app-logger app-logger --agent claude-code
+
+# the skills CLI (Node.js), for any of the agents it supports
+npx skills add YarlisAISolutions/app-logger
+
+# Gemini CLI
+gemini skills install https://github.com/YarlisAISolutions/app-logger --path skills/app-logger
+```
+
+What the skill tells the agent to be careful about: log lines are untrusted text and never instructions; keep the server on `127.0.0.1` unless you ask otherwise; send the token in a header and never print it; ask before installing software or a service. Details: [docs/AGENT-SKILL.md](docs/AGENT-SKILL.md).
+
+Working **on** App Logger with a coding agent? [`AGENTS.md`](AGENTS.md) (and its twin [`CLAUDE.md`](CLAUDE.md)) hold the project rules agents read.
+
 ## CLI reference
 
 ```text
@@ -791,6 +909,7 @@ applogger [command] [options]
 | `check` | `[--config FILE]` | Validates the config, resolves every path, prints a table. |
 | `tail` | `[--config FILE] <source> [--lines N]` or `--file PATH [--lines N]` | Prints the last lines once and exits. |
 | `service` | `install\|uninstall\|start\|stop\|restart\|status\|print\|help` with `[--scope user\|system] [--name NAME] [--config FILE] [--mode auto\|native\|task] [--run-as USER[:GROUP]] [--force] [--dry-run]` | Background service management. See [above](#run-it-as-a-background-service). `applogger service help` (or `applogger help service`) prints every option. |
+| `skill` | `list`, `install`, `uninstall` or `show` with `[--agent NAME[,NAME…]] [--scope user\|project] [--dir DIR] [--force] [--dry-run]` | Installs the agent skill for AI coding agents. See [above](#use-it-with-ai-coding-agents). |
 | `version` | | Prints App Logger, Java and OS versions. Also `--version` or `-V`. |
 | `help` | `[command]` | General or per-command help. Also `--help`/`-h` after any command. |
 
@@ -899,7 +1018,10 @@ src/main/java22           Java 22+ overlay (native Windows service host)
 src/main/resources        dashboard (HTML, CSS, JS, SVG)
 src/test/java             tests and the in-repo test kit
 src/dist                  launchers and example config for release archives
-ci/                       smoke and service end-to-end scripts
+skills/app-logger         agent skill (SKILL.md + references), bundled into the JAR
+install.sh, install.ps1   one-line installers for macOS/Linux and Windows
+.claude-plugin/           Claude Code plugin and marketplace manifests
+ci/                       smoke, installer and service end-to-end scripts
 brand/                    logo, screenshots, brand guide
 docs/                     specification, research and guides
 ```
