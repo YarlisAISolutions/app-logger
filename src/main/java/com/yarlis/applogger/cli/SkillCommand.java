@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -427,18 +428,44 @@ final class SkillCommand {
     }
 
     /**
-     * The first symbolic link on the way from {@code target} down to bundled file
-     * {@code relative}, or {@code null}. The skill folder itself may be a link (some tools
-     * link an agent's folder to a shared copy); nothing below it may be, or writing and
-     * deleting the skill's files would reach into whatever the link points to.
+     * The first symbolic link (or Windows directory junction) on the way from {@code target}
+     * down to bundled file {@code relative}, or {@code null}. The skill folder itself may be
+     * a link (some tools link an agent's folder to a shared copy); nothing below it may be,
+     * or writing and deleting the skill's files would reach into whatever the link points to.
      */
     private static Path symbolicLinkBelow(Path target, String relative) throws IOException {
+        Path destination = destination(target, relative);
+        if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        Path realParent;
+        try {
+            realParent = target.toRealPath();
+        } catch (NoSuchFileException e) {
+            return null;
+        }
         Path path = target;
-        for (Path name : target.relativize(destination(target, relative))) {
+        for (Path name : target.relativize(destination)) {
             path = path.resolve(name);
             if (Files.isSymbolicLink(path)) {
                 return path;
             }
+            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+                return null;
+            }
+            Path real;
+            try {
+                real = path.toRealPath();
+            } catch (NoSuchFileException e) {
+                return path;
+            }
+            Path realName = real.getFileName();
+            if (!realParent.equals(real.getParent())
+                    || realName == null
+                    || !realName.toString().equalsIgnoreCase(name.toString())) {
+                return path;
+            }
+            realParent = real;
         }
         return null;
     }

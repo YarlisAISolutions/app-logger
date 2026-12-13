@@ -8,6 +8,7 @@ import com.yarlis.applogger.testkit.Assert;
 import com.yarlis.applogger.testkit.Assume;
 import com.yarlis.applogger.testkit.Temp;
 import com.yarlis.applogger.testkit.Test;
+import com.yarlis.applogger.util.Platform;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -313,6 +314,43 @@ public class SkillCommandTest {
         Assert.eq(1, uninstall.code());
         Assert.contains(uninstall.err(), "is a symbolic link");
         Assert.eq("my own notes\n", Files.readString(precious), "uninstall did not delete through the link");
+        Assert.isTrue(Files.exists(target.resolve("SKILL.md")), "left untouched");
+    }
+
+    /** On Windows, a directory junction is not a symbolic link to Files.isSymbolicLink but still redirects I/O. */
+    @Test
+    public void neverReachesThroughAWindowsJunctionInsideTheSkill() throws Exception {
+        if (!Platform.isWindows()) {
+            Assume.skip("Windows junctions only exist on Windows");
+        }
+        Path target = home.resolve(".agents/skills/app-logger");
+        Assert.eq(0, skill("install").code());
+        Path notes = Files.createDirectories(home.resolve("my notes"));
+        Path precious = Temp.file(notes, "configuration.md", "my own notes\n");
+        for (String name : SkillCommand.index()) {
+            if (name.startsWith("references/")) {
+                Files.delete(target.resolve(name));
+            }
+        }
+        Files.delete(target.resolve("references"));
+        Process mklink = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J",
+                target.resolve("references").toString(), notes.toString())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+        if (mklink.waitFor() != 0) {
+            Assume.skip("mklink /J failed with exit code " + mklink.exitValue());
+        }
+
+        MainTest.Run install = skill("install");
+        Assert.eq(1, install.code());
+        Assert.contains(install.err(), "refusing to write through a symbolic link: " + target.resolve("references"));
+        Assert.eq("my own notes\n", Files.readString(precious), "install did not write through the junction");
+
+        MainTest.Run uninstall = skill("uninstall");
+        Assert.eq(1, uninstall.code());
+        Assert.contains(uninstall.err(), "is a symbolic link");
+        Assert.eq("my own notes\n", Files.readString(precious), "uninstall did not delete through the junction");
         Assert.isTrue(Files.exists(target.resolve("SKILL.md")), "left untouched");
     }
 
