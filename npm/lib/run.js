@@ -86,14 +86,21 @@ function launchSpec(dir, args, { platform, env }) {
  * Runs the installed App Logger with the user's arguments and this process's stdin,
  * stdout and stderr. Resolves with its exit code.
  *
- * macOS and Linux: SIGINT, SIGTERM and SIGHUP are passed on, and when App Logger is ended
- * by a signal this process ends the same way. Windows: Ctrl+C reaches every program in
- * the console by itself, so nothing is passed on; this process only waits.
+ * macOS and Linux: App Logger runs in its own process group so terminal signals (SIGINT,
+ * SIGHUP) are not delivered twice; SIGINT, SIGTERM and SIGHUP are passed on once, and
+ * when App Logger is ended by a signal this process ends the same way. Windows: Ctrl+C
+ * reaches every program in the console by itself, so nothing is passed on; this process
+ * only waits.
  */
 function run(dir, args, { platform, env }) {
   const spec = launchSpec(dir, args, { platform, env });
   return new Promise((resolve, reject) => {
-    const child = spawn(spec.command, spec.args, { ...spec.options, env, stdio: 'inherit' });
+    const child = spawn(spec.command, spec.args, {
+      ...spec.options,
+      detached: platform !== 'win32',
+      env,
+      stdio: 'inherit',
+    });
     const signals = platform === 'win32' ? ['SIGINT', 'SIGBREAK'] : ['SIGINT', 'SIGTERM', 'SIGHUP'];
     const handlers = new Map();
     for (const signal of signals) {

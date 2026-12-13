@@ -258,6 +258,32 @@ test('SIGTERM and SIGINT are passed on to App Logger', { skip: WINDOWS && 'Windo
   }
 }));
 
+test('process-group SIGINT and SIGHUP reach App Logger once, not twice', { skip: WINDOWS && 'Windows has no signals to pass on' }, withSandbox(async (box) => {
+  addRelease(box.base, packageVersion);
+  box.launch(['version']);
+  for (const [signal, code] of [['SIGINT', 41], ['SIGHUP', 43]]) {
+    const child = spawn(process.execPath, [BIN, 'wait', '100'], {
+      env: box.env,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    let out = '';
+    const done = new Promise((resolve) => child.on('exit', (status, killedBy) => resolve({ status, killedBy })));
+    await new Promise((resolve) => {
+      child.stdout.on('data', (chunk) => {
+        out += chunk;
+        if (out.includes('ready')) {
+          resolve();
+        }
+      });
+    });
+    process.kill(-child.pid, signal);
+    const result = await done;
+    assert.deepEqual(result, { status: code, killedBy: null }, signal);
+    assert.equal((out.match(new RegExp(`got ${signal}`, 'g')) || []).length, 1, `${signal} output:\n${out}`);
+  }
+}));
+
 test('when App Logger is ended by a signal, the launcher ends the same way', { skip: WINDOWS && 'Windows has no signals' }, withSandbox((box) => {
   addRelease(box.base, packageVersion);
   const result = box.launch(['die', 'SIGKILL']);

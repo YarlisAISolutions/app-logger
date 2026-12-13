@@ -253,7 +253,7 @@ async function install(settings, upgrade, { platform, arch, env, log }) {
     if (previous && fs.existsSync(previous)) {
       if (!fs.existsSync(dir)) {
         try {
-          fs.renameSync(previous, dir);
+          rename(previous, dir, platform);
         } catch {
           log(`the previous installation was kept in ${previous}; move it back to ${dir}`);
           stage = null;

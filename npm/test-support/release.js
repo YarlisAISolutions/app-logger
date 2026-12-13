@@ -50,10 +50,20 @@ if (args[0] === 'version') {
   process.kill(process.pid, args[1]);
   setInterval(() => {}, 1000);
 } else if (args[0] === 'wait') {
-  for (const signal of ['SIGINT', 'SIGTERM']) {
+  const delay = Number(args[1] || 0);
+  let exiting = false;
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {
       console.log('got ' + signal);
-      process.exit(signal === 'SIGINT' ? 41 : 42);
+      if (!exiting) {
+        exiting = true;
+        const code = signal === 'SIGINT' ? 41 : signal === 'SIGTERM' ? 42 : 43;
+        if (delay > 0) {
+          setTimeout(() => process.exit(code), delay);
+        } else {
+          process.exit(code);
+        }
+      }
     });
   }
   console.log('ready');
