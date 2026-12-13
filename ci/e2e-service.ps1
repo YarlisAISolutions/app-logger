@@ -279,6 +279,57 @@ try {
     if (-not (Wait-Up 60)) { Fail "health not UP within 60s after restart" }
     Assert-Status 0 'running'
 
+    # ------------------------------------------------------------ 5b. start modes
+    Log "install --start on-demand over the running service (expect: stopped, not started)"
+    $result = Invoke-Service @('install', '--start', 'on-demand', '--config', $Config)
+    if ($result.Code -ne 0) { Fail "install --start on-demand exited with $($result.Code)" }
+    if (-not (Wait-Down 30)) { Fail "an on-demand service is still answering 30s after install" }
+    Assert-Status 3 'stopped'
+    Log "start the on-demand service"
+    $result = Invoke-Service @('start')
+    if ($result.Code -ne 0) { Fail "starting the on-demand service exited with $($result.Code)" }
+    if (-not (Wait-Up 60)) { Fail "the on-demand service did not come up within 60s after start" }
+    $result = Invoke-Service @('stop')
+    if ($result.Code -ne 0) { Fail "stopping the on-demand service exited with $($result.Code)" }
+    if (-not (Wait-Down 30)) { Fail "the on-demand service still answers 30s after stop" }
+
+    $now = Get-Date
+    # 'HH\:mm' with the invariant culture: a bare ':' is the culture's time separator.
+    function Format-Clock([datetime]$time) { $time.ToString('HH\:mm', [cultureinfo]::InvariantCulture) }
+    $inside = "$(Format-Clock $now.AddHours(-1))-$(Format-Clock $now.AddHours(2))"
+    $outside = "$(Format-Clock $now.AddHours(2))-$(Format-Clock $now.AddHours(3))"
+    if ($Mode -eq 'native') {
+        Log "install --start scheduled with --mode native (expect: refused, exit code 2)"
+        $result = Invoke-Service @('install', '--start', 'scheduled', '--window', $inside, '--config', $Config)
+        if ($result.Code -ne 2) { Fail "scheduled with --mode native exited with $($result.Code), expected 2" }
+        if ($result.Output -notmatch 'cannot be combined with --mode native') {
+            Fail "scheduled with --mode native did not explain why"
+        }
+    } else {
+        Log "install --start scheduled inside its window $inside (expect: running)"
+        $result = Invoke-Service @('install', '--start', 'scheduled', '--window', $inside, '--days', 'daily', '--config', $Config)
+        if ($result.Code -ne 0) { Fail "install --start scheduled exited with $($result.Code)" }
+        if ($result.Output -notmatch 'Starts:\s+scheduled: runs') { Fail "install output does not state the schedule" }
+        if (-not (Wait-Up 60)) { Fail "a scheduled service inside its window did not come up within 60s" }
+        $triggers = (Get-ScheduledTask -TaskPath '\AppLogger\' -TaskName $Name).Triggers |
+            ForEach-Object { $_.CimClass.CimClassName }
+        Log "task triggers: $($triggers -join ', ')"
+        if (-not ($triggers -match 'Weekly')) { Fail "the scheduled task has no weekly trigger" }
+
+        Log "install --start scheduled outside its window $outside (expect: exits by itself, stays stopped)"
+        $result = Invoke-Service @('install', '--window', $outside, '--config', $Config)
+        if ($result.Code -ne 0) { Fail "install --window (outside) exited with $($result.Code)" }
+        if (-not (Wait-Down 30)) { Fail "a scheduled service outside its window is still answering after 30s" }
+        Start-Sleep -Seconds 75   # Task Scheduler would restart a failed task after one minute
+        if (Test-HealthUp) { Fail "a scheduled service outside its window was started again" }
+        Assert-Status 3 'stopped'
+    }
+
+    Log "install --start always again (expect: running)"
+    $result = Invoke-Service @('install', '--config', $Config)
+    if ($result.Code -ne 0) { Fail "install (always) exited with $($result.Code)" }
+    if (-not (Wait-Up 60)) { Fail "health did not report UP within 60s after going back to always" }
+
     # ------------------------------------------------------------ 6. uninstall
     Log "uninstall"
     $result = Invoke-Service @('uninstall')

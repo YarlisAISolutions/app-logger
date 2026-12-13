@@ -18,6 +18,24 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
   package has no npm dependencies, and the Java build and tests still need only a JDK.
   The release archive, the plain JAR and the installers are unchanged. Publishing the
   package to npm is a manual step (`npm/README.md`).
+- **Start modes for the background service.** `applogger service install --start
+  always|on-demand|scheduled` chooses when the service runs. `always` is the behaviour
+  so far: from boot or login, restarted if it stops. `on-demand` only registers it; it
+  runs from `applogger service start` until it is stopped or the machine restarts.
+  `scheduled` runs it inside `--window HH:MM-HH:MM` on `--days` (for example
+  `--window 08:00-18:00 --days mon-fri`; `22:00-06:00` ends the next day) and lets it
+  exit by itself when the window ends. The schedule uses a systemd timer, launchd
+  `StartCalendarInterval` or a weekly Task Scheduler trigger. `install` and `--dry-run`
+  print a `Starts:` line, and the setup wizard asks which mode you want.
+- **`applogger run --window HH:MM-HH:MM [--days LIST]`** runs only inside that time of
+  day, with or without a service. Outside it nothing starts; when it ends App Logger
+  stops. Both exit with code 0.
+
+### Changed
+
+- **Windows, system scope:** installing with another mechanism than before (native
+  service or Task Scheduler task) now removes the earlier one first, so the same
+  service is never registered twice.
 
 ### Fixed
 

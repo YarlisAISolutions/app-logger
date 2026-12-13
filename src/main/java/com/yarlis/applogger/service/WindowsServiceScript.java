@@ -48,7 +48,10 @@ public final class WindowsServiceScript {
         return Text.joinWin(args);
     }
 
-    /** Install (or replace) the service, configure restart-on-crash and start it. */
+    /**
+     * Install (or replace) the service, configure restart-on-crash and start it. An
+     * on-demand service gets startup type Manual and is not started.
+     */
     public static String render(ServiceSpec spec) {
         String name = PowerShell.quote(ServiceNames.windowsService(spec.name()));
         StringBuilder sb = new StringBuilder(PowerShell.PRELUDE);
@@ -58,16 +61,24 @@ public final class WindowsServiceScript {
                 .append(" -BinaryPathName ").append(PowerShell.quote(binaryPath(spec)))
                 .append(" -DisplayName ").append(PowerShell.quote(ServiceNames.windowsDisplayName(spec.name())))
                 .append(" -Description ").append(PowerShell.quote(spec.description()))
-                .append(" -StartupType Automatic | Out-Null\n");
+                .append(" -StartupType ").append(onDemand(spec) ? "Manual" : "Automatic").append(" | Out-Null\n");
         sb.append("$failure = ").append(SC)
                 .append(" failure $name reset= 86400 actions= restart/5000/restart/5000/restart/60000\n");
         sb.append("if ($LASTEXITCODE -ne 0) { throw \"sc.exe failure exited with code ${LASTEXITCODE}: $failure\" }\n");
         // Also restart after a failed start (e.g. the port is still busy at boot), not only after a crash.
         sb.append("$flag = ").append(SC).append(" failureflag $name 1\n");
         sb.append("if ($LASTEXITCODE -ne 0) { throw \"sc.exe failureflag exited with code ${LASTEXITCODE}: $flag\" }\n");
+        if (onDemand(spec)) {
+            sb.append("Write-Output \"Service $name installed (manual start).\"\n");
+            return sb.toString();
+        }
         sb.append("Start-Service -Name $name\n");
         sb.append("Write-Output \"Service $name installed and started.\"\n");
         return sb.toString();
+    }
+
+    private static boolean onDemand(ServiceSpec spec) {
+        return spec.startMode() == StartMode.ON_DEMAND;
     }
 
     /** Stop and delete the service. */

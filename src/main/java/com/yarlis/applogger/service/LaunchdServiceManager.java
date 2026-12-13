@@ -81,6 +81,10 @@ final class LaunchdServiceManager implements ServiceManager {
             ctx.sleep(1000);   // bootout is asynchronous; bootstrap too early fails with error 5
         }
         String domain = bootstrap(spec, plist);
+        if (spec.startMode() == StartMode.ON_DEMAND) {
+            return;   // loaded, so 'service start' works, but not running
+        }
+        // Scheduled: outside its window the process exits at once with 0 and launchd leaves it alone.
         kickstart(domain, label, true);
     }
 
@@ -120,6 +124,8 @@ final class LaunchdServiceManager implements ServiceManager {
         String label = ServiceNames.launchdLabel(spec.name());
         // KeepAlive would restart a killed process, so stopping means unloading. The
         // plist stays: it is loaded again at the next login/boot or 'service start'.
+        // Unloading also drops a scheduled job's StartCalendarInterval, so on macOS a
+        // stopped scheduled service does not come back at its next window start.
         for (String domain : loadedDomains(spec)) {
             bootout(domain, label);
         }

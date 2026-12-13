@@ -17,6 +17,7 @@ import com.yarlis.applogger.service.ServiceCli;
 import com.yarlis.applogger.tail.Glob;
 import com.yarlis.applogger.tail.PathResolver;
 import com.yarlis.applogger.util.Platform;
+import com.yarlis.applogger.util.RunWindow;
 
 import java.io.BufferedReader;
 import java.io.Console;
@@ -172,13 +173,13 @@ final class SetupWizard {
                 out.println("Starting. Dashboard: http://" + (everyone ? "<this-host>" : "127.0.0.1") + ":" + port + "/");
                 return RunCommand.serve(ConfigParser.load(target), err);
             case 2:
-                return installService("user", quoted, target);
+                return installService("user", quoted, target, askStart(false));
             case 3:
                 if (!admin) {
                     printSystemInstallSteps(target);
                     return Main.OK;
                 }
-                return installService("system", quoted, target);
+                return installService("system", quoted, target, askStart(true));
             default:
                 out.println("Start it any time with:");
                 out.println("  applogger run --config " + quoted);
@@ -353,14 +354,50 @@ final class SetupWizard {
         return line.isEmpty() && def != null ? def : line;
     }
 
-    private int installService(String scope, String quoted, Path target) {
-        int rc = serviceInstaller.run(List.of("install", "--scope", scope, "--config", target.toString()), out, err);
+    /**
+     * When the service runs: always, on demand or inside a time window.
+     *
+     * @return the options to add to {@code service install}
+     */
+    private List<String> askStart(boolean system) throws IOException, Cancelled {
+        String event = system ? "the machine boots" : "you log in";
+        out.println();
+        out.println("When should the service run?");
+        out.println("  1) Always: start when " + event + " and keep running - recommended");
+        out.println("  2) On demand: only when you start it with 'applogger service start'");
+        out.println("  3) On a schedule: only during set hours, for example 08:00-18:00 on weekdays");
+        switch (askChoice("Choice", 1, 3)) {
+            case 2:
+                return List.of("--start", "on-demand");
+            case 3:
+                break;
+            default:
+                return List.of("--start", "always");
+        }
+        while (true) {
+            String window = ask("Hours to run, as HH:MM-HH:MM on the 24-hour clock", "08:00-18:00");
+            String days = ask("Days (mon-fri, mon,wed,sat or daily)", "mon-fri");
+            try {
+                RunWindow parsed = RunWindow.parse(window, days);
+                return List.of("--start", "scheduled", "--window", parsed.window(), "--days", parsed.daysText());
+            } catch (IllegalArgumentException e) {
+                out.println("  " + Character.toUpperCase(e.getMessage().charAt(0)) + e.getMessage().substring(1) + ".");
+            }
+        }
+    }
+
+    private int installService(String scope, String quoted, Path target, List<String> start) {
+        List<String> command = new ArrayList<>(List.of("install", "--scope", scope, "--config", target.toString()));
+        command.addAll(start);
+        String startText = start.get(1).equals("always") ? "" : " " + String.join(" ", start);
+        int rc = serviceInstaller.run(command, out, err);
         if (rc != 0) {
             boolean system = scope.equals("system");
             err.println();
             err.println("The service was not installed. The configuration is saved; to retry, run:");
             String prefix = system && !Platform.isWindows() ? "sudo " : "";
-            err.println("  " + prefix + "applogger service install --scope " + scope + " --config " + quoted);
+            err.println("  " + prefix + "applogger service install --scope " + scope + " --config " + quoted
+                    + startText);
             if (system && Platform.isWindows()) {
                 err.println("from a terminal opened with 'Run as administrator'.");
             }

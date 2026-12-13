@@ -65,6 +65,11 @@ final class ServiceManagers {
                     throw ServiceException.usage("--mode native needs --scope system: a Windows service always runs"
                             + " for the whole machine. For your user only, use --mode task (the default for --scope user).");
                 }
+                if (defining && scheduled(probe)) {
+                    throw ServiceException.usage("--start scheduled cannot be combined with --mode native: the"
+                            + " Windows Service Control Manager has no schedule. Leave --mode out (or use --mode task)"
+                            + " and the service is installed as a Task Scheduler task.");
+                }
                 if (defining && !ctx.nativeSupported) {
                     throw new ServiceException(WindowsNativeServiceManager.unsupportedMessage());
                 }
@@ -87,7 +92,35 @@ final class ServiceManagers {
                         return taskManager;
                     }
                 }
+                if (defining && scheduled(probe)) {
+                    return new WindowsTaskServiceManager(ctx);   // the SCM has no schedule
+                }
                 return ctx.nativeSupported ? new WindowsNativeServiceManager(ctx) : new WindowsTaskServiceManager(ctx);
         }
+    }
+
+    private static boolean scheduled(ServiceSpec spec) {
+        return spec != null && spec.startMode() == StartMode.SCHEDULED;
+    }
+
+    /**
+     * Windows system scope has two mechanisms. The one {@code chosen} for a new
+     * definition replaces an installation made with the other, so that a service is
+     * never registered twice (which would start it twice, on the same port).
+     *
+     * @return the other mechanism when it holds an installation, otherwise {@code null}
+     */
+    static ServiceManager supersededWindows(ServiceContext ctx, ServiceManager chosen, ServiceSpec spec)
+            throws ServiceException {
+        if (ctx.os != com.yarlis.applogger.util.Platform.OS.WINDOWS || spec.scope() != Scope.SYSTEM
+                || !ctx.isWindowsElevated()) {
+            return null;   // without elevation the install stops before anything is replaced
+        }
+        ServiceManager other = chosen instanceof WindowsNativeServiceManager
+                ? new WindowsTaskServiceManager(ctx) : new WindowsNativeServiceManager(ctx);
+        // Only a definition that is known to exist is replaced: UNKNOWN means the query
+        // failed, and removing on a guess would fail the install for the wrong reason.
+        ServiceStatus.State state = other.status(spec).state();
+        return state == ServiceStatus.State.RUNNING || state == ServiceStatus.State.STOPPED ? other : null;
     }
 }

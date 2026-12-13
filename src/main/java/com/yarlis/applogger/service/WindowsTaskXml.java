@@ -4,10 +4,15 @@
  */
 package com.yarlis.applogger.service;
 
+import com.yarlis.applogger.util.RunWindow;
+
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.DayOfWeek;
+import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Renders a Task Scheduler 1.2 task definition for App Logger. Registering from
@@ -35,18 +40,24 @@ public final class WindowsTaskXml {
         sb.append("    <Description>").append(Text.xml(spec.description())).append("</Description>\n");
         sb.append("    <URI>").append(Text.xml(ServiceNames.task(spec.name()))).append("</URI>\n");
         sb.append("  </RegistrationInfo>\n");
-        sb.append("  <Triggers>\n");
-        if (system) {
-            sb.append("    <BootTrigger>\n");
-            sb.append("      <Enabled>true</Enabled>\n");
-            sb.append("    </BootTrigger>\n");
-        } else {
-            sb.append("    <LogonTrigger>\n");
-            sb.append("      <Enabled>true</Enabled>\n");
-            sb.append("      <UserId>").append(Text.xml(userId)).append("</UserId>\n");
-            sb.append("    </LogonTrigger>\n");
+        if (spec.startMode() != StartMode.ON_DEMAND) {
+            // On demand: no trigger at all, so only 'service start' (schtasks /Run) runs it.
+            sb.append("  <Triggers>\n");
+            if (system) {
+                sb.append("    <BootTrigger>\n");
+                sb.append("      <Enabled>true</Enabled>\n");
+                sb.append("    </BootTrigger>\n");
+            } else {
+                sb.append("    <LogonTrigger>\n");
+                sb.append("      <Enabled>true</Enabled>\n");
+                sb.append("      <UserId>").append(Text.xml(userId)).append("</UserId>\n");
+                sb.append("    </LogonTrigger>\n");
+            }
+            if (spec.window() != null) {
+                calendarTrigger(sb, spec.window());
+            }
+            sb.append("  </Triggers>\n");
         }
-        sb.append("  </Triggers>\n");
         sb.append("  <Principals>\n");
         sb.append("    <Principal id=\"Author\">\n");
         if (system) {
@@ -115,7 +126,31 @@ public final class WindowsTaskXml {
             args.add("--log-file");
             args.add(Text.win(Text.windowsPath(spec.logFile()), true));
         }
+        for (String arg : spec.windowArguments()) {
+            args.add(Text.win(arg, false));
+        }
         return Text.joinWin(args);
+    }
+
+    /**
+     * Starts the task at the beginning of the run window on each chosen weekday. The
+     * start boundary only fixes the time of day (local time); its date is in the past.
+     */
+    private static void calendarTrigger(StringBuilder sb, RunWindow window) {
+        sb.append("    <CalendarTrigger>\n");
+        sb.append("      <StartBoundary>").append(String.format(Locale.ROOT, "2026-01-01T%02d:%02d:00",
+                window.start().getHour(), window.start().getMinute())).append("</StartBoundary>\n");
+        sb.append("      <Enabled>true</Enabled>\n");
+        sb.append("      <ScheduleByWeek>\n");
+        sb.append("        <DaysOfWeek>\n");
+        for (DayOfWeek day : window.days()) {
+            String name = day.getDisplayName(TextStyle.FULL, Locale.ENGLISH);   // <Monday />
+            sb.append("          <").append(name).append(" />\n");
+        }
+        sb.append("        </DaysOfWeek>\n");
+        sb.append("        <WeeksInterval>1</WeeksInterval>\n");
+        sb.append("      </ScheduleByWeek>\n");
+        sb.append("    </CalendarTrigger>\n");
     }
 
     /** The bytes Task Scheduler expects for a {@code UTF-16} declaration: UTF-16LE with a BOM. */

@@ -23,7 +23,7 @@ final class Help {
             Commands:
               setup    [--config FILE]            Interactive first-run wizard
               init     [--config FILE] [--force]  Write an annotated example config
-              run      [--config FILE] [--log-file FILE]
+              run      [--config FILE] [--log-file FILE] [--window HH:MM-HH:MM [--days LIST]]
                        or ad hoc: --file PATH [--file PATH...] [--lines N] [--interval D]
                                   [--port P] [--host H] [--token T]
               check    [--config FILE]            Validate config, resolve paths, print a table
@@ -62,11 +62,18 @@ final class Help {
                         Usage: applogger run [--config FILE] [--log-file FILE]
                                applogger run --file PATH [--file PATH...] [--lines N] [--interval D]
                                              [--port P] [--host H] [--token T]
+                               either form: [--window HH:MM-HH:MM [--days LIST]]
 
                         Starts the scanner and the HTTP server and runs until stopped (Ctrl+C).
 
                           --config FILE    configuration file (default: see 'Config lookup' below)
                           --log-file FILE  also write App Logger's own log to FILE
+                          --window HH:MM-HH:MM
+                                           run only inside this time of day (local time, 24-hour
+                                           clock; 22:00-06:00 ends the next day). Outside it nothing
+                                           starts; when it ends, App Logger stops. Both exit with 0.
+                          --days LIST      days the window starts on: mon-fri, mon,wed,sat or daily
+                                           (default daily)
                           --file PATH      ad hoc: tail PATH (file or glob) without a config file;
                                            may be repeated
                           --lines N        ad hoc: lines per file (default 200)
