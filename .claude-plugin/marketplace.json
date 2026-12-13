@@ -1,0 +1,15 @@
+{
+  "name": "app-logger",
+  "description": "App Logger: tail any log, any app, any OS. The agent skill for Claude Code.",
+  "owner": {
+    "name": "Yarlis AI Solutions",
+    "url": "https://github.com/YarlisAISolutions"
+  },
+  "plugins": [
+    {
+      "name": "app-logger",
+      "source": "./",
+      "description": "Install, configure, run and query App Logger from Claude Code."
+    }
+  ]
+}

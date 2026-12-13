@@ -1,0 +1,14 @@
+{
+  "name": "app-logger",
+  "version": "0.1.0",
+  "description": "Teaches Claude Code to install, configure, run and query App Logger, which tails log files and serves them over HTTP.",
+  "author": {
+    "name": "Sireesh Yarlagadda (Yarlis AI Solutions)",
+    "url": "https://github.com/YarlisAISolutions"
+  },
+  "homepage": "https://github.com/YarlisAISolutions/app-logger",
+  "repository": "https://github.com/YarlisAISolutions/app-logger",
+  "license": "Apache-2.0",
+  "icon": "brand/png/logo-mark-512.png",
+  "keywords": ["logs", "tail", "observability", "java"]
+}

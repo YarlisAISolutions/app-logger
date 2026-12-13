@@ -110,6 +110,26 @@ the real thing is exercised by `ci/e2e-service.sh` and `ci/e2e-service.ps1` in C
 3. Document it in `docs/API.md` and the README route table.
 4. Add a test in `http/WebServerTest.java`.
 
+### Change the CLI, the config or the API
+
+Update the agent skill in `skills/app-logger` in the same pull request: `SKILL.md`
+for the commands an agent runs, `references/` for the detail. It is what AI coding
+agents read, the build bundles it into the JAR, and tests check that every
+`applogger <command>` it names exists. Keep `SKILL.md` short; detail goes into a
+reference file that `SKILL.md` links to.
+
+### Change an installer
+
+- `install.sh` must stay POSIX `sh`: no arrays, no `local`, no `[[ ]]`, no `pipefail`.
+  CI runs `shellcheck --shell=sh` on it. It must define only functions until its
+  last line.
+- `install.ps1` must work in Windows PowerShell 5.1 and PowerShell 7, stay plain
+  ASCII, and keep everything inside its one script block.
+- Never execute anything from the download before its checksum is verified, and
+  never replace an existing install before the new one has run `version`.
+- Keep `ci/e2e-install.sh` and `ci/e2e-install.ps1` green, and add a case there for
+  every new option or refusal. Update `docs/SPEC.md` §12 and the README.
+
 ### Change the service layer
 
 - Keep the system-scope safety rules: root-owned files on Linux and macOS
@@ -149,7 +169,8 @@ tests that genuinely cannot apply on that OS.
 
 ## Releases
 
-The version lives in the `VERSION` file. Maintainers cut a release by pushing a tag
+The version lives in the `VERSION` file (and in `.claude-plugin/plugin.json`, kept equal
+by a test). Maintainers cut a release by pushing a tag
 `vX.Y.Z` that matches it; the `Release` workflow builds and publishes everything. Add
 your change to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md).
 
