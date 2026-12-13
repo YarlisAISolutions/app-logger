@@ -128,19 +128,30 @@ public class SetupWizardTest {
             return result.get();
         };
         try {
-            MainTest.Run failed = MainTest.runWithInput(answers(log.toString(), "", "", "", "n", "", "", "", "2"),
+            MainTest.Run failed = MainTest.runWithInput(answers(log.toString(), "", "", "", "n", "", "", "", "2", ""),
                     "setup", "--config", target.toString());
             Assert.eq(1, failed.code());
-            Assert.eq(List.of("install", "--scope", "user", "--config", target.toString()), calls.get(0));
-            Assert.contains(failed.err(), "applogger service install --scope user --config \"" + target + "\"");
+            Assert.contains(failed.out(), "When should the service run?");
+            Assert.eq(List.of("install", "--scope", "user", "--config", target.toString(), "--start", "always"),
+                    calls.get(0));
+            Assert.contains(failed.err(), "applogger service install --scope user --config \"" + target + "\"" + System.lineSeparator());
             Assert.isTrue(Files.exists(target), "config saved even though the install failed");
 
             result.set(0);
-            MainTest.Run ok = MainTest.runWithInput(answers(log.toString(), "", "", "", "n", "", "", "", "y", "3"),
+            MainTest.Run ok = MainTest.runWithInput(answers(log.toString(), "", "", "", "n", "", "", "", "y", "3", "2"),
                     "setup", "--config", target.toString());
             Assert.eq(0, ok.code(), ok.err());
             Assert.eq("system", calls.get(1).get(2));
+            Assert.eq(List.of("--start", "on-demand"), calls.get(1).subList(5, 7));
             Assert.contains(ok.out(), "Installed.");
+
+            // On a schedule: a bad window is asked again; the defaults are 08:00-18:00 on weekdays.
+            MainTest.Run scheduled = MainTest.runWithInput(answers(log.toString(), "", "", "", "n", "", "", "", "y",
+                    "2", "3", "9-17", "", "22:00-06:00", "sat,sun"), "setup", "--config", target.toString());
+            Assert.eq(0, scheduled.code(), scheduled.err());
+            Assert.contains(scheduled.out(), "Invalid run window '9-17'");
+            Assert.eq(List.of("--start", "scheduled", "--window", "22:00-06:00", "--days", "sat,sun"),
+                    calls.get(2).subList(5, 11));
         } finally {
             SetupWizard.serviceInstaller = before;
             SetupWizard.elevated = wasElevated;

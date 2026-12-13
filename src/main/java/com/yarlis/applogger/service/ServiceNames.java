@@ -42,6 +42,11 @@ public final class ServiceNames {
         return name + ".service";
     }
 
+    /** systemd timer file name of a scheduled service: {@code <name>.timer}. */
+    public static String systemdTimer(String name) {
+        return name + ".timer";
+    }
+
     /** launchd label: {@code com.yarlis.applogger} or {@code com.yarlis.applogger.<name>}. */
     public static String launchdLabel(String name) {
         return isDefault(name) ? LAUNCHD_BASE : LAUNCHD_BASE + "." + name;

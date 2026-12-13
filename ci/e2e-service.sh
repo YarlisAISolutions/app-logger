@@ -3,7 +3,8 @@
 # Licensed under the Apache License, Version 2.0. See the LICENSE file.
 #
 # End-to-end test of `applogger service` on a real Linux (systemd) or macOS (launchd)
-# machine: install, serve, tail, status, stop, start, restart, uninstall.
+# machine: install, serve, tail, status, stop, start, restart, the start modes
+# (on demand, scheduled, always), uninstall.
 #
 # Usage: ci/e2e-service.sh <dist-dir> <user|system>
 #
@@ -332,6 +333,51 @@ log "restart"
 svc restart || fail "service restart exited with $?"
 wait_up 60 || fail "health not UP within 60s after restart"
 expect_status 0 running
+
+# ---------------------------------------------------------------- 5b. start modes
+# A time of day <n> hours from now, as HH:MM (GNU date, then BSD date).
+hhmm() { date -d "$1 hours" +%H:%M 2>/dev/null || date -v"$1"H +%H:%M; }
+
+log "install --start on-demand over the running service (expect: stopped, not started)"
+svc install --start on-demand --config "$RUN_CONFIG" || fail "install --start on-demand exited with $?"
+wait_down 30 || fail "an on-demand service is still answering 30s after install"
+expect_status 3 stopped
+log "start the on-demand service"
+svc start || fail "starting the on-demand service exited with $?"
+wait_up 60 || fail "the on-demand service did not come up within 60s after start"
+svc stop || fail "stopping the on-demand service exited with $?"
+wait_down 30 || fail "the on-demand service still answers 30s after stop"
+
+INSIDE="$(hhmm -1)-$(hhmm +2)"
+OUTSIDE="$(hhmm +2)-$(hhmm +3)"
+log "install --start scheduled inside its window $INSIDE (expect: running)"
+SCHED_OUT=$(svc install --start scheduled --window "$INSIDE" --days daily --config "$RUN_CONFIG" 2>&1)
+SCHED_RC=$?
+echo "$SCHED_OUT"
+[ "$SCHED_RC" = 0 ] || fail "install --start scheduled exited with $SCHED_RC"
+echo "$SCHED_OUT" | grep -q "Starts:     scheduled: runs $INSIDE (daily)" \
+    || fail "install output does not state the schedule"
+wait_up 60 || fail "a scheduled service inside its window did not come up within 60s"
+if [ "$OS" = Linux ]; then
+    TIMER="${DEFINITION%.service}.timer"
+    [ -f "$TIMER" ] || $SUDO test -f "$TIMER" || fail "timer $TIMER was not created"
+fi
+
+log "install --start scheduled outside its window $OUTSIDE (expect: exits by itself, stays stopped)"
+svc install --window "$OUTSIDE" --config "$RUN_CONFIG" || fail "install --window (outside) exited with $?"
+wait_down 30 || fail "a scheduled service outside its window is still answering after 30s"
+sleep 15   # long enough for a wrong restart policy to bring it back
+health_up && fail "a scheduled service outside its window was started again"
+expect_status 3 stopped
+
+log "install --start always again (expect: running, no timer left)"
+svc install --config "$RUN_CONFIG" || fail "install (always) exited with $?"
+wait_up 60 || fail "health did not report UP within 60s after going back to always"
+if [ "$OS" = Linux ]; then
+    if [ -f "$TIMER" ] || $SUDO test -f "$TIMER"; then
+        fail "timer $TIMER still exists after going back to always"
+    fi
+fi
 
 # ---------------------------------------------------------------- 6. uninstall
 log "uninstall"

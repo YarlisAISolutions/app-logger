@@ -8,10 +8,15 @@ import com.yarlis.applogger.App;
 import com.yarlis.applogger.config.AdHocConfig;
 import com.yarlis.applogger.config.Config;
 import com.yarlis.applogger.util.Log;
+import com.yarlis.applogger.util.RunWindow;
 
 import java.io.PrintStream;
 import java.net.BindException;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -21,7 +26,7 @@ import java.util.function.Function;
 final class RunCommand {
 
     static final Set<String> VALUE_OPTIONS =
-            Set.of("config", "log-file", "file", "lines", "interval", "port", "host", "token");
+            Set.of("config", "log-file", "file", "lines", "interval", "port", "host", "token", "window", "days");
     private static final Set<String> AD_HOC_ONLY = Set.of("lines", "interval", "port", "host", "token");
 
     /** Environment variable for the ad hoc token, used when {@code --token} is absent. */
@@ -32,6 +37,10 @@ final class RunCommand {
     private static volatile boolean shuttingDown;
     /** Test hook: called with the running application once it listens. */
     static volatile Consumer<App> onStarted;
+    /** Wall clock for the run window; replaced in tests. */
+    static volatile Clock clock = Clock.systemDefaultZone();
+    /** Longest pause between two checks of the run window; shortened in tests. */
+    static volatile long windowPollMillis = 20_000;
 
     private RunCommand() {
     }
@@ -44,6 +53,16 @@ final class RunCommand {
         Args args = Args.parse(rawArgs, VALUE_OPTIONS, Set.of(), Set.of("file"));
         if (!args.positionals().isEmpty()) {
             throw new UsageException("unexpected argument '" + args.positionals().get(0) + "'");
+        }
+        RunWindow window = null;
+        if (args.has("window")) {
+            try {
+                window = RunWindow.parse(args.value("window"), args.value("days"));
+            } catch (IllegalArgumentException e) {
+                throw new UsageException(e.getMessage());
+            }
+        } else if (args.has("days")) {
+            throw new UsageException("--days only applies together with --window HH:MM-HH:MM");
         }
         Config config;
         if (args.has("file")) {
@@ -76,11 +95,32 @@ final class RunCommand {
         if (args.value("log-file") != null) {
             Log.pinFile(Path.of(args.value("log-file")).toAbsolutePath());
         }
-        return serve(config, err);
+        return serve(config, err, window);
     }
 
     /** Starts {@code config}, blocks until the app is closed (normally by the shutdown hook). */
     static int serve(Config config, PrintStream err) throws Exception {
+        return serve(config, err, null);
+    }
+
+    /**
+     * The same, limited to a run window: outside it nothing is started, and when it
+     * ends the app is closed. Both are a normal end (exit code 0), so a service
+     * manager that restarts on failure leaves the process alone until the next start.
+     *
+     * @param window {@code null} to run until stopped
+     */
+    static int serve(Config config, PrintStream err, RunWindow window) throws Exception {
+        if (window != null) {
+            LocalDateTime now = LocalDateTime.now(clock);
+            if (!window.contains(now)) {
+                Log.info("outside the run window " + window.describe() + ": not starting. Next start: "
+                        + window.nextStart(now).truncatedTo(ChronoUnit.MINUTES).toString().replace('T', ' '));
+                return Main.OK;
+            }
+            Log.info("run window " + window.describe() + ": running until "
+                    + window.endOfCurrent(now).toString().replace('T', ' '));
+        }
         App app;
         try {
             app = App.start(config);
@@ -105,6 +145,7 @@ final class RunCommand {
             app.close();
         }, "applogger-shutdown");
         Runtime.getRuntime().addShutdownHook(hook);
+        Thread watcher = window == null ? null : watchWindow(app, window);
         Consumer<App> listener = onStarted;
         if (listener != null) {
             listener.accept(app);
@@ -115,6 +156,9 @@ final class RunCommand {
             Thread.currentThread().interrupt();
             app.close();
         }
+        if (watcher != null) {
+            watcher.interrupt();
+        }
         if (!shuttingDown) {
             try {
                 Runtime.getRuntime().removeShutdownHook(hook);
@@ -123,5 +167,33 @@ final class RunCommand {
             }
         }
         return Main.OK;
+    }
+
+    /**
+     * Closes {@code app} when the wall clock leaves {@code window}. It polls instead
+     * of sleeping until the end, so a suspended machine or a changed clock is noticed.
+     */
+    private static Thread watchWindow(App app, RunWindow window) {
+        Thread watcher = new Thread(() -> {
+            try {
+                while (true) {
+                    LocalDateTime now = LocalDateTime.now(clock);
+                    LocalDateTime end = window.endOfCurrent(now);
+                    if (end == null) {
+                        Log.info("the run window " + window.describe() + " has ended: stopping. Next start: "
+                                + window.nextStart(now).truncatedTo(ChronoUnit.MINUTES).toString().replace('T', ' '));
+                        app.close();
+                        return;
+                    }
+                    long untilEnd = Duration.between(now, end).toMillis();
+                    Thread.sleep(Math.max(50, Math.min(windowPollMillis, untilEnd)));
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();   // the app was closed another way
+            }
+        }, "applogger-run-window");
+        watcher.setDaemon(true);
+        watcher.start();
+        return watcher;
     }
 }

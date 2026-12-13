@@ -5,6 +5,7 @@ itself and keeps running. Ask the user before installing one.
 
 ```text
 applogger service install   [--scope user|system] [--name NAME] [--config FILE]
+                            [--start always|on-demand|scheduled] [--window HH:MM-HH:MM] [--days LIST]
 applogger service uninstall [--scope user|system] [--name NAME]
 applogger service start | stop | restart | status   [--scope …] [--name NAME]
 applogger service print     [--scope …] [--name NAME] [--config FILE]
@@ -16,6 +17,9 @@ applogger service print     [--scope …] [--name NAME] [--config FILE]
 | `--scope system` | Starts at boot. Needs root (`sudo`) or an elevated Windows prompt. |
 | `--name NAME` | Service name, default `applogger`. Use it to run several instances. |
 | `--config FILE` | Config file for `install` and `print`. Give a full path. |
+| `--start always` | Default. Starts at boot or login, is started by `install`, restarted if it stops. |
+| `--start on-demand` | Registered only. Runs after `applogger service start` until `stop` or a machine restart. |
+| `--start scheduled` | Runs inside `--window HH:MM-HH:MM` (local time; `22:00-06:00` ends the next day) on `--days` (`mon-fri`, `mon,wed`, default `daily`), then exits by itself. After `stop`, macOS skips window starts until `start`, a boot or a login. |
 | `--mode auto\|native\|task` | Windows only: a native Windows service (system scope) or a Task Scheduler task. |
 | `--run-as USER[:GROUP]` | Linux/macOS system scope: run as this account instead of root. |
 | `--dry-run` | With `install`: show what would be done, change nothing. |
@@ -41,6 +45,14 @@ curl -s http://127.0.0.1:8765/api/v1/health
 ```
 
 ## Things to know
+
+- Ask the user which start mode they want when they say "only when I need it"
+  (`on-demand`) or name hours (`scheduled`). `install` prints a `Starts:` line;
+  read it back to them.
+- `status` exit code `3` is the normal state of an on-demand service that nobody
+  started and of a scheduled service outside its window. It is not a failure.
+- On Windows a scheduled system service is a Task Scheduler task; do not add
+  `--mode native`.
 
 - A system-scope service runs as root (or LocalSystem). It only uses a config from
   `--config`, `APPLOGGER_CONFIG`, the system config directory or the install

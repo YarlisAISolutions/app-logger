@@ -26,7 +26,15 @@ public final class SystemdUnit {
         if (!ServiceNames.isDefault(spec.name())) {
             sb.append(" --name ").append(spec.name());
         }
-        sb.append("'.\n\n");
+        sb.append("'.\n");
+        if (spec.startMode() == StartMode.ON_DEMAND) {
+            sb.append("# Start mode: on demand. It is not enabled; start it with 'applogger service start'.\n");
+        } else if (spec.startMode() == StartMode.SCHEDULED) {
+            sb.append("# Start mode: scheduled, ").append(spec.window().describe())
+                    .append(". It exits when the window ends; ")
+                    .append(ServiceNames.systemdTimer(spec.name())).append(" starts it again.\n");
+        }
+        sb.append('\n');
         sb.append("[Unit]\n");
         sb.append("Description=").append(specifiers(spec.description())).append('\n');
         sb.append("Documentation=").append(DOCUMENTATION).append('\n');

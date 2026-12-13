@@ -4,6 +4,8 @@
  */
 package com.yarlis.applogger.service;
 
+import com.yarlis.applogger.util.RunWindow;
+
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,10 +30,13 @@ import java.util.function.Function;
  * @param description one-line human description
  * @param runAsUser   Unix system scope: account the service runs as ({@code null} = root)
  * @param runAsGroup  Unix system scope: its group ({@code null} = the account's primary group)
+ * @param startMode   when the service runs ({@code null} = {@link StartMode#ALWAYS})
+ * @param window      the run window of a {@link StartMode#SCHEDULED} service, otherwise {@code null}
  */
 public record ServiceSpec(String name, Scope scope, Path java, Path javaw, List<String> jvmArgs,
                           Path appJar, Path configFile, Path logFile, Path workingDir,
-                          String description, String runAsUser, String runAsGroup) {
+                          String description, String runAsUser, String runAsGroup,
+                          StartMode startMode, RunWindow window) {
 
     /** Description used for the default service name. */
     public static final String DESCRIPTION = "App Logger - tails application logs and serves them over HTTP";
@@ -39,6 +44,24 @@ public record ServiceSpec(String name, Scope scope, Path java, Path javaw, List<
     public ServiceSpec {
         jvmArgs = jvmArgs == null ? List.of() : List.copyOf(jvmArgs);
         description = description == null || description.isBlank() ? DESCRIPTION : description;
+        startMode = startMode == null ? StartMode.ALWAYS : startMode;
+        if ((startMode == StartMode.SCHEDULED) != (window != null)) {
+            throw new IllegalArgumentException("a run window goes with start mode scheduled, and only with it");
+        }
+    }
+
+    /** A spec that is always running (starts at boot or login). */
+    public ServiceSpec(String name, Scope scope, Path java, Path javaw, List<String> jvmArgs,
+                       Path appJar, Path configFile, Path logFile, Path workingDir,
+                       String description, String runAsUser, String runAsGroup) {
+        this(name, scope, java, javaw, jvmArgs, appJar, configFile, logFile, workingDir, description,
+                runAsUser, runAsGroup, StartMode.ALWAYS, null);
+    }
+
+    /** The same spec with another start mode; {@code newWindow} only for {@link StartMode#SCHEDULED}. */
+    public ServiceSpec withStart(StartMode mode, RunWindow newWindow) {
+        return new ServiceSpec(name, scope, java, javaw, jvmArgs, appJar, configFile, logFile, workingDir,
+                description, runAsUser, runAsGroup, mode, newWindow);
     }
 
     /** A spec that runs as the default account (root / LocalSystem / the current user). */
@@ -51,7 +74,7 @@ public record ServiceSpec(String name, Scope scope, Path java, Path javaw, List<
     public ServiceSpec withPaths(Path newJava, Path newJar, Path newConfig) {
         Path newWorkingDir = newConfig != null && newConfig.getParent() != null ? newConfig.getParent() : workingDir;
         return new ServiceSpec(name, scope, newJava, java.equals(javaw) ? newJava : javaw, jvmArgs, newJar,
-                newConfig, logFile, newWorkingDir, description, runAsUser, runAsGroup);
+                newConfig, logFile, newWorkingDir, description, runAsUser, runAsGroup, startMode, window);
     }
 
     /** The same spec with extra JVM arguments appended. */
@@ -59,7 +82,7 @@ public record ServiceSpec(String name, Scope scope, Path java, Path javaw, List<
         List<String> all = new ArrayList<>(jvmArgs);
         all.addAll(extra);
         return new ServiceSpec(name, scope, java, javaw, all, appJar, configFile, logFile, workingDir,
-                description, runAsUser, runAsGroup);
+                description, runAsUser, runAsGroup, startMode, window);
     }
 
     /** {@link #DESCRIPTION}, suffixed with the name when it is not the default. */
@@ -68,7 +91,8 @@ public record ServiceSpec(String name, Scope scope, Path java, Path javaw, List<
     }
 
     /**
-     * Arguments after {@code -jar <appJar>}: {@code run --config <cfg> [--log-file <log>]}.
+     * Arguments after {@code -jar <appJar>}:
+     * {@code run --config <cfg> [--log-file <log>] [--window <HH:MM-HH:MM> --days <days>]}.
      *
      * @param spell       how paths are written for the target OS
      * @param withLogFile whether to add {@code --log-file} (when {@link #logFile()} is set)
@@ -82,7 +106,16 @@ public record ServiceSpec(String name, Scope scope, Path java, Path javaw, List<
             args.add("--log-file");
             args.add(spell.apply(logFile));
         }
+        args.addAll(windowArguments());
         return args;
+    }
+
+    /** {@code --window <HH:MM-HH:MM> --days <days>} for a scheduled service, otherwise nothing. */
+    public List<String> windowArguments() {
+        if (window == null) {
+            return List.of();
+        }
+        return List.of("--window", window.window(), "--days", window.daysText());
     }
 
     /**

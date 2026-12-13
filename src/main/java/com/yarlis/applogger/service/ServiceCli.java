@@ -8,6 +8,7 @@ import com.yarlis.applogger.App;
 import com.yarlis.applogger.service.windows.NativeServiceHost;
 import com.yarlis.applogger.util.Log;
 import com.yarlis.applogger.util.Platform;
+import com.yarlis.applogger.util.RunWindow;
 
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -33,14 +34,16 @@ public final class ServiceCli {
     static final String USAGE = String.join("\n",
             "Usage: applogger service <command> [options]",
             "",
-            "Run App Logger in the background as an OS service that starts at boot or login",
-            "(systemd on Linux, launchd on macOS, a Windows service or Task Scheduler on Windows).",
+            "Run App Logger in the background as an OS service (systemd on Linux, launchd on",
+            "macOS, a Windows service or Task Scheduler on Windows). It can run always (from",
+            "boot or login), only when you start it, or inside a daily time window.",
             "",
             "Commands:",
-            "  install    Write the service definition, enable it and start it now",
+            "  install    Write the service definition and, unless --start on-demand, start it now",
             "  uninstall  Stop the service and remove its definition",
             "  start      Start the installed service",
-            "  stop       Stop the service (it starts again at the next boot or login)",
+            "  stop       Stop the service (always/scheduled: it starts again at the next boot,",
+            "             login or window start; on macOS not at a window start)",
             "  restart    Restart the service",
             "  status     Show state, definition and log location",
             "             (exit code 0 running, 3 stopped, 4 not installed)",
@@ -53,6 +56,15 @@ public final class ServiceCli {
             "  --name NAME              service name (default applogger), to run several instances",
             "  --config FILE            config file for install and print",
             "                           (default: the same lookup as 'applogger run')",
+            "  --start always|on-demand|scheduled",
+            "                           with install and print, when the service runs:",
+            "                           always (default): from boot or login, restarted if it stops;",
+            "                           on-demand: only after 'applogger service start', until it is",
+            "                           stopped or the machine restarts;",
+            "                           scheduled: inside --window on --days, exits when the window ends",
+            "  --window HH:MM-HH:MM     run window for --start scheduled, local time, 24-hour clock;",
+            "                           an end before the start means the next day (22:00-06:00)",
+            "  --days LIST              days the window starts on: mon-fri, mon,wed,sat or daily (default)",
             "  --mode auto|native|task  Windows only: auto (default), a native Windows service",
             "                           (system scope, Java 22+) or a Task Scheduler task",
             "  --run-as USER[:GROUP]    Linux/macOS system scope: run as this account (default root)",
@@ -66,7 +78,8 @@ public final class ServiceCli {
     private static final Set<String> COMMANDS = Set.of(
             "install", "uninstall", "start", "stop", "restart", "status", "print", "run-native", "help");
     private static final Set<String> VALUE_OPTIONS =
-            Set.of("--scope", "--name", "--config", "--mode", "--log-file", "--run-as");
+            Set.of("--scope", "--name", "--config", "--mode", "--log-file", "--run-as", "--start", "--window", "--days");
+    private static final Set<String> DEFINITION_ONLY = Set.of("--run-as", "--start", "--window", "--days");
     private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]{0,31}");
 
     private ServiceCli() {
@@ -116,6 +129,45 @@ public final class ServiceCli {
         boolean help;
         String runAsUser;
         String runAsGroup;
+        StartMode start;
+        String window;
+        String days;
+        /** Set by {@link #resolveStart}: the window of a scheduled service. */
+        RunWindow runWindow;
+
+        StartMode startMode() {
+            return start == null ? StartMode.ALWAYS : start;
+        }
+    }
+
+    /**
+     * Checks {@code --start}, {@code --window} and {@code --days} against each other.
+     * {@code --window} alone means scheduled.
+     */
+    static void resolveStart(Options options) throws ServiceException {
+        if (options.start == null && options.window != null) {
+            options.start = StartMode.SCHEDULED;
+        }
+        if (options.startMode() != StartMode.SCHEDULED) {
+            if (options.window != null || options.days != null) {
+                if (options.start == null) {
+                    throw usage("--days needs --window HH:MM-HH:MM, for example"
+                            + " --window 08:00-18:00 --days mon-fri.");
+                }
+                throw usage((options.window != null ? "--window" : "--days") + " only applies to --start scheduled"
+                        + " (given: --start " + options.startMode().id() + ").");
+            }
+            return;
+        }
+        if (options.window == null) {
+            throw usage("--start scheduled needs --window HH:MM-HH:MM, for example"
+                    + " --window 08:00-18:00 --days mon-fri.");
+        }
+        try {
+            options.runWindow = RunWindow.parse(options.window, options.days);
+        } catch (IllegalArgumentException e) {
+            throw usage(Character.toUpperCase(e.getMessage().charAt(0)) + e.getMessage().substring(1) + ".");
+        }
     }
 
     static Options parse(String command, List<String> args) throws ServiceException {
@@ -155,9 +207,9 @@ public final class ServiceCli {
             }
             boolean allowed = VALUE_OPTIONS.contains(name)
                     && (command.equals("run-native") ? !name.equals("--scope") && !name.equals("--mode")
-                    && !name.equals("--run-as") : !name.equals("--log-file"));
-            if (name.equals("--run-as") && allowed && !command.equals("install") && !command.equals("print")) {
-                throw usage("--run-as is only valid with 'service install' and 'service print'.");
+                    && !DEFINITION_ONLY.contains(name) : !name.equals("--log-file"));
+            if (DEFINITION_ONLY.contains(name) && allowed && !command.equals("install") && !command.equals("print")) {
+                throw usage(name + " is only valid with 'service install' and 'service print'.");
             }
             if (!allowed) {
                 throw usage("Unknown option '" + name + "' for 'service " + command + "'.");
@@ -209,6 +261,18 @@ public final class ServiceCli {
                     options.runAsGroup = group;
                     break;
                 }
+                case "--start":
+                    options.start = StartMode.parse(value);
+                    if (options.start == null) {
+                        throw usage("Invalid --start '" + value + "': use always, on-demand or scheduled.");
+                    }
+                    break;
+                case "--window":
+                    options.window = value;
+                    break;
+                case "--days":
+                    options.days = value;
+                    break;
                 case "--mode":
                     options.mode = ServiceManagers.Mode.parse(value);
                     options.modeGiven = true;
@@ -220,6 +284,7 @@ public final class ServiceCli {
                     throw usage("Unknown option '" + name + "'.");
             }
         }
+        resolveStart(options);
         return options;
     }
 
@@ -302,6 +367,7 @@ public final class ServiceCli {
         ServiceSpec spec = secure(ctx, options, spec(ctx, options, config), err, !options.dryRun && !options.force);
         spec.validateForDefinition();
         ServiceManager manager = ServiceManagers.select(ctx, options.scope, options.mode, true, spec);
+        ServiceManager superseded = ServiceManagers.supersededWindows(ctx, manager, spec);
 
         if (options.dryRun) {
             ctx.dryRun = true;
@@ -312,19 +378,44 @@ public final class ServiceCli {
             out.println("Definition: " + manager.definitionLocation(spec));
             out.println("Config:     " + spec.configFile());
             out.println("Runs as:    " + account(ctx, spec));
+            out.println("Starts:     " + startSummary(ctx, spec));
+            if (superseded != null) {
+                out.println("Replaces:   the existing " + superseded.mechanism(spec) + " "
+                        + superseded.definitionLocation(spec));
+            }
             if (!ctx.runsFromJar) {
                 out.println("note: not running from a JAR file; a real install would refuse.");
             }
             out.println("--- definition ---");
             out.print(withNewline(manager.describe(spec)));
             out.println("--- steps ---");
+            if (superseded != null) {
+                superseded.uninstall(spec);
+            }
             manager.install(spec);
             return 0;
         }
 
-        manager.install(spec);
+        if (superseded != null) {
+            superseded.uninstall(spec);
+            out.println("Removed the existing " + superseded.mechanism(spec) + " "
+                    + superseded.definitionLocation(spec) + ": this install replaces it.");
+        }
+        try {
+            manager.install(spec);
+        } catch (ServiceException e) {
+            if (superseded != null) {
+                out.println("The previous " + superseded.mechanism(spec) + " is already removed and nothing"
+                        + " replaced it. Fix the problem below and run install again.");
+            }
+            throw e;
+        }
         out.println("Installed App Logger service '" + spec.name() + "' as a " + manager.mechanism(spec)
-                + " and started it.");
+                + (spec.startMode() == StartMode.ON_DEMAND ? ". It is not running." : " and started it."));
+        out.println("  Starts:     " + startSummary(ctx, spec));
+        if (spec.startMode() == StartMode.ON_DEMAND) {
+            out.println("  Start:      " + ctx.hint("start", spec));
+        }
         out.println("  Definition: " + manager.definitionLocation(spec));
         out.println("  Config:     " + spec.configFile());
         out.println("  Runs as:    " + account(ctx, spec));
@@ -341,6 +432,21 @@ public final class ServiceCli {
                     + (spec.logFile() != null ? ", and to write " + spec.logFile() : "") + ".");
         }
         return 0;
+    }
+
+    /** One line saying when the service runs, for output. */
+    static String startSummary(ServiceContext ctx, ServiceSpec spec) {
+        String event = spec.scope() == Scope.SYSTEM ? "boot" : "login";
+        switch (spec.startMode()) {
+            case ON_DEMAND:
+                return "on demand: only when you start it, until it is stopped or the machine restarts"
+                        + " (not at " + event + ")";
+            case SCHEDULED:
+                return "scheduled: runs " + spec.window().describe() + ", local time; started at the window"
+                        + " start and at " + event + ", exits when the window ends";
+            default:
+                return "always: at " + event + ", and again if it stops unexpectedly";
+        }
     }
 
     /** The account the service runs as, for output. */
@@ -493,7 +599,7 @@ public final class ServiceCli {
         Path workingDir = config != null && config.getParent() != null ? config.getParent() : ctx.home;
         return new ServiceSpec(options.name, options.scope, ctx.java, ctx.javaw, Platform.defaultJvmArgs(),
                 ctx.appJar, config, logFile, workingDir, ServiceSpec.describeName(options.name),
-                options.runAsUser, options.runAsGroup);
+                options.runAsUser, options.runAsGroup, options.startMode(), options.runWindow);
     }
 
     // ------------------------------------------------------------------ hidden: run-native

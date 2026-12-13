@@ -56,6 +56,7 @@ App Logger answers one request well: *show me the last N lines of this applicati
 - **Serves snapshots.** A JSON API for scripts, monitoring probes and AI agents; a plain-text route for `curl`; a dashboard for people.
 - **Filters.** Per source, keep only lines matching a regex (`include`) and drop others (`exclude`). Per request, a case-insensitive substring filter (`q`).
 - **Installs itself as a service.** One command registers a systemd unit, a launchd job, a native Windows service or a Task Scheduler task.
+- **Runs when you want it to.** Always (from boot or login), on demand (only when you start it), or on a schedule (for example 08:00–18:00 on weekdays).
 - **Secure by default.** Listens on `127.0.0.1` only. Anything wider needs a token.
 
 ### When to use it
@@ -746,7 +747,29 @@ If the server becomes unreachable, a banner shows the time of the last good data
 
 ## Run it as a background service
 
-`applogger service install` registers App Logger with the operating system's own service manager, enables start at boot or login, and starts it now. Re-running `install` replaces the definition, so it is also how you upgrade or change options.
+`applogger service install` registers App Logger with the operating system's own service manager. By default it enables start at boot or login and starts it now; `--start` changes [when it runs](#when-it-runs-always-on-demand-or-on-a-schedule). Re-running `install` replaces the definition, so it is also how you upgrade or change options.
+
+### When it runs: always, on demand or on a schedule
+
+| `--start` | When it runs | After a crash |
+|---|---|---|
+| `always` (default) | From boot (`--scope system`) or login (`--scope user`). `install` starts it now. | Restarted. |
+| `on-demand` | Only after `applogger service start`, until `applogger service stop` or the next restart of the machine. `install` does not start it, and nothing starts it at boot or login. | Restarted while it is started. |
+| `scheduled` | Inside `--window HH:MM-HH:MM` on `--days`. It is started at the window start and at boot or login, and exits by itself when the window ends. `install` starts it now only if the window is open. | Restarted inside the window. |
+
+```sh
+applogger service install --config FILE                                        # always
+applogger service install --start on-demand --config FILE                      # only when started
+applogger service install --window 08:00-18:00 --days mon-fri --config FILE    # scheduled
+```
+
+- `--window` uses local time on the 24-hour clock. An end before the start means the next day: `22:00-06:00` on `fri` runs from Friday 22:00 to Saturday 06:00.
+- `--days` takes days and ranges (`mon-fri`, `mon,wed,sat`, `fri-mon`) or `daily`, which is the default. `--window` alone implies `--start scheduled`.
+- A scheduled service is the same App Logger started as `applogger run --window … --days …`. Outside the window it exits at once with code 0, so the service manager does not restart it. The OS starts it again at the next window start: a launchd `StartCalendarInterval`, a systemd timer (`<name>.timer`, removed again by `uninstall` or by a later install with another mode), or a weekly Task Scheduler trigger.
+- If the machine was off or asleep at the window start, the service starts when it is back (at boot or login) and runs for the rest of the window.
+- On Windows the Service Control Manager has no schedule, so a scheduled system service is a Task Scheduler task; `--mode native` with `--start scheduled` is refused. Installing with another mechanism than before removes the old one first.
+- `install` prints a `Starts:` line that says what you chose, and `--dry-run` shows it without changing anything.
+- You can use the window without a service too: `applogger run --window 08:00-18:00` in a terminal or under your own scheduler.
 
 ### Scope × OS
 
@@ -826,7 +849,7 @@ WantedBy=multi-user.target
 
 `service status` exit codes: `0` running, `3` installed but stopped, `4` not installed, `1` state unknown. Scripts can rely on them.
 
-`stop` stops the service until the next boot or login; it does not disable it. Use `uninstall` to remove it for good.
+`stop` stops the service until the next boot or login (for a scheduled service also the next window start, except on macOS); it does not disable it. On macOS a stopped scheduled service stays stopped until `service start` or the next boot or login: stopping unloads the launchd job, and its calendar trigger with it. An on-demand service stays stopped until you start it. Use `uninstall` to remove it for good.
 
 ### Windows: native service from pure Java
 
@@ -904,11 +927,11 @@ applogger [command] [options]
 |---|---|---|
 | `setup` | `[--config FILE]` | Interactive first-run wizard: log files, port, who may connect, where to save, how to run. `--config` sets the default save path. |
 | `init` | `[--config FILE] [--force]` | Writes the annotated example config to FILE (default `./applogger.conf`). Refuses to overwrite without `--force`. |
-| `run` | `[--config FILE] [--log-file FILE]` | Starts scanning and serving until stopped (Ctrl+C or SIGTERM). |
+| `run` | `[--config FILE] [--log-file FILE] [--window HH:MM-HH:MM [--days LIST]]` | Starts scanning and serving until stopped (Ctrl+C or SIGTERM). With `--window` (also in ad-hoc mode) it runs only inside that time of day: outside it nothing starts, and when it ends App Logger stops, both with exit code 0. |
 | `run` (ad hoc) | `--file PATH [--file PATH…] [--lines N] [--interval D] [--port P] [--host H] [--token T]` | Same, without a config file. `--lines`, `--interval`, `--port`, `--host`, `--token` only work with `--file`. Without `--token`, the `APPLOGGER_TOKEN` environment variable is used. |
 | `check` | `[--config FILE]` | Validates the config, resolves every path, prints a table. |
 | `tail` | `[--config FILE] <source> [--lines N]` or `--file PATH [--lines N]` | Prints the last lines once and exits. |
-| `service` | `install\|uninstall\|start\|stop\|restart\|status\|print\|help` with `[--scope user\|system] [--name NAME] [--config FILE] [--mode auto\|native\|task] [--run-as USER[:GROUP]] [--force] [--dry-run]` | Background service management. See [above](#run-it-as-a-background-service). `applogger service help` (or `applogger help service`) prints every option. |
+| `service` | `install\|uninstall\|start\|stop\|restart\|status\|print\|help` with `[--scope user\|system] [--name NAME] [--config FILE] [--start always\|on-demand\|scheduled] [--window HH:MM-HH:MM] [--days LIST] [--mode auto\|native\|task] [--run-as USER[:GROUP]] [--force] [--dry-run]` | Background service management. See [above](#run-it-as-a-background-service). `applogger service help` (or `applogger help service`) prints every option. |
 | `skill` | `list`, `install`, `uninstall` or `show` with `[--agent NAME[,NAME…]] [--scope user\|project] [--dir DIR] [--force] [--dry-run]` | Installs the agent skill for AI coding agents. See [above](#use-it-with-ai-coding-agents). |
 | `version` | | Prints App Logger, Java and OS versions. Also `--version` or `-V`. |
 | `help` | `[command]` | General or per-command help. Also `--help`/`-h` after any command. |
