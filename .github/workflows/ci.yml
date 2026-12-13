@@ -61,7 +61,11 @@ jobs:
           distribution: ${{ matrix.distribution }}
           java-version: '25'
 
+      # A machine-wide CLASSPATH with a stale entry must not reach javac (-Xlint:all -Werror
+      # would fail on its [path] warning): the build names its own class path.
       - name: Build, test and package
+        env:
+          CLASSPATH: no-such-dir/stale.jar
         run: java build/Build.java all dist
 
       - name: Locate distribution

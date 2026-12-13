@@ -6,6 +6,15 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Build on machines with a stale `CLASSPATH`.** `java build/Build.java` failed with
+  `warning: [path] bad path element … error: warnings found and -Werror specified` when
+  the `CLASSPATH` environment variable listed a file that no longer exists (an IBM Db2
+  client install on Windows can leave such an entry). The main compile now passes its
+  own class path, as the overlay and test compiles already did, so the machine's
+  `CLASSPATH` never reaches `javac`. The build prints a note when a `CLASSPATH` is set.
+
 ## [0.1.0] - 2026-12-09
 
 First public release.
