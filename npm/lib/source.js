@@ -95,6 +95,8 @@ function httpsDownload(url, dest, options = {}, hops = 0) {
       reject(new SourceError('REDIRECT', url, 'refusing a URL that is not https'));
       return;
     }
+    // Set once a body is being written: failures then wait for the file to close.
+    let failBody = null;
     const req = request(target, { headers: { 'User-Agent': 'applogger-npx', Accept: '*/*' } }, (res) => {
       const status = res.statusCode;
       if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
@@ -145,6 +147,7 @@ function httpsDownload(url, dest, options = {}, hops = 0) {
         out.once('close', () => reject(error));
         out.destroy();
       };
+      failBody = fail;
       res.on('data', (chunk) => {
         received += chunk.length;
         if (options.maxBytes && received > options.maxBytes) {
@@ -164,7 +167,12 @@ function httpsDownload(url, dest, options = {}, hops = 0) {
     req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error(`no answer within ${TIMEOUT_MS / 1000} seconds`)));
     req.on('error', (error) => {
       const code = error.code && !String(error.message).includes(error.code) ? `${error.code}: ` : '';
-      reject(new SourceError('NETWORK', url, `${code}${error.message}`));
+      const failure = new SourceError('NETWORK', url, `${code}${error.message}`);
+      if (failBody) {
+        failBody(failure); // a stall or reset mid-body
+      } else {
+        reject(failure);
+      }
     });
   });
 }

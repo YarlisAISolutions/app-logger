@@ -405,6 +405,9 @@ async function ensureInstalled(settings, context) {
       if (!(error instanceof LauncherError) || !current || settings.pinned) {
         throw error;
       }
+      if (!fs.existsSync(path.join(settings.dir, 'lib', 'applogger.jar'))) {
+        throw error; // the previous version could not be put back: nothing to run
+      }
       context.log(`could not upgrade to ${settings.version}; using the installed ${current}.`);
       context.log(error.message);
       return { dir: settings.dir, version: current };
