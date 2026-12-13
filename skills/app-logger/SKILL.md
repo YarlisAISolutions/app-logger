@@ -51,7 +51,9 @@ irm https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.
 The installer needs no admin rights, verifies the SHA-256 checksum, and installs to
 `~/.local/share/applogger` (Windows: `%LOCALAPPDATA%\Programs\AppLogger`). If
 `applogger` is still not found afterwards, use the full path the installer printed
-or open a new terminal.
+or open a new terminal. Where Node.js 18 or newer is present and the npm package is
+published, `npx @yarlisai/app-logger <arguments>` installs the same release into the
+same directory and runs it.
 
 ## 2. One-off: read the last lines of a file
 

@@ -68,6 +68,19 @@ public class RepositoryFilesTest {
         Assert.isTrue(Files.isRegularFile(root.resolve("skills/app-logger/SKILL.md")), "skills/app-logger/SKILL.md");
     }
 
+    /** The npx launcher installs the release with its own version, and stays dependency-free. */
+    @Test
+    public void npmPackageMatchesTheProject() throws Exception {
+        Path root = root();
+        String pkg = read(root.resolve("npm/package.json"));
+        String version = read(root.resolve("VERSION")).trim();
+        Assert.eq("@yarlisai/app-logger", field(pkg, "name"), "npm package name");
+        Assert.eq(version, field(pkg, "version"), "npm/package.json version equals the VERSION file");
+        Assert.eq("bin/applogger.js", field(pkg, "applogger"), "the applogger command");
+        Assert.isTrue(Files.isRegularFile(root.resolve("npm/bin/applogger.js")), "npm/bin/applogger.js");
+        Assert.isTrue(!pkg.contains("ependencies\""), "the npm package has no dependencies of any kind");
+    }
+
     /** The one-liners in the README and in the skill point at installers that exist. */
     @Test
     public void installersAreWhereTheDocsSayTheyAre() throws Exception {

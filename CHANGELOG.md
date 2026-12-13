@@ -6,6 +6,19 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **npx launcher.** A new npm package in `npm/`, `@yarlisai/app-logger`, runs App Logger
+  with `npx @yarlisai/app-logger <arguments>` on machines that already have Node.js 18
+  or newer. It holds no Java: on first use it downloads the release archive for the
+  machine, verifies its SHA-256 against the release's `SHA256SUMS`, unpacks it into the
+  directory the one-line installers use (`~/.local/share/applogger`, Windows
+  `%LOCALAPPDATA%\Programs\AppLogger`) and runs it; later runs reuse that install. A
+  service installed through `npx` therefore never points into the npx cache. The
+  package has no npm dependencies, and the Java build and tests still need only a JDK.
+  The release archive, the plain JAR and the installers are unchanged. Publishing the
+  package to npm is a manual step (`npm/README.md`).
+
 ### Fixed
 
 - **Build on machines with a stale `CLASSPATH`.** `java build/Build.java` failed with

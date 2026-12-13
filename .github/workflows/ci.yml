@@ -1,7 +1,8 @@
 # App Logger CI: build, unit tests, bundled-runtime distribution, smoke test, installer
 # and service end-to-end tests on six platforms; Java 17/21 compatibility; Docker image;
-# shell lint.
-# A JDK is the only build tool: every step runs `java build/Build.java …`.
+# shell lint; the npx launcher's own tests.
+# A JDK is the only build tool: every step runs `java build/Build.java …`. Node.js is
+# used only by the `npm` job, for the launcher in npm/ (`node --test`, no packages).
 # Third-party policy: only official GitHub `actions/*` actions are used, each pinned
 # to a full commit SHA (the organisation requires it) with the release tag in a
 # trailing comment. Expressions are never pasted into `run:`
@@ -290,10 +291,35 @@ jobs:
           shellcheck --severity=warning --shell=sh install.sh src/dist/bin/applogger
           shellcheck --severity=warning ci/*.sh
 
+  # The npx launcher (npm/): plain Node.js, no packages to install, no network.
+  # Node 18 is the oldest version the package supports.
+  npm:
+    name: npx launcher (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['18', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Test the launcher
+        working-directory: npm
+        run: node --test
+
   # Single required check for branch protection.
   ci-ok:
     if: always()
-    needs: [build, compat, docker, lint]
+    needs: [build, compat, docker, lint, npm]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

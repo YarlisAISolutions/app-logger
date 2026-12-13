@@ -1,0 +1,149 @@
+# @yarlisai/app-logger
+
+Run [App Logger](https://github.com/YarlisAISolutions/app-logger) with `npx`.
+
+App Logger tails the last N lines of any application's log files on a schedule and serves them over HTTP. It is a Java program with no dependencies. This package is a small launcher for machines that already have Node.js: it installs the App Logger release archive, which bundles its own Java runtime, and runs it.
+
+You do not need Node.js to use App Logger. The release archive, the plain JAR and the one-line installers (`install.sh`, `install.ps1`) work without it. See the [Quick start](https://github.com/YarlisAISolutions/app-logger#quick-start).
+
+## Usage
+
+```sh
+npx @yarlisai/app-logger <any applogger arguments>
+```
+
+```sh
+npx @yarlisai/app-logger version
+npx @yarlisai/app-logger setup
+npx @yarlisai/app-logger run --file /var/log/app.log
+npx @yarlisai/app-logger service install --config /full/path/applogger.conf
+```
+
+Every argument goes to App Logger unchanged. The launcher has no options of its own; it is configured with the environment variables below. Standard input, output and the exit code are App Logger's.
+
+Needs Node.js 18 or newer, and the `tar` program (part of macOS, of every common Linux distribution, and of Windows 10 version 1803 and later). Supported: Linux (glibc), macOS and Windows, on x64 and arm64. The package has no npm dependencies and no install scripts.
+
+## What happens
+
+**First run.** The launcher:
+
+1. Picks the archive for your OS and CPU, for the release with the same version as this package: `applogger-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows).
+2. Downloads the release's `SHA256SUMS` and then the archive from the project's [GitHub releases](https://github.com/YarlisAISolutions/app-logger/releases), over https. Redirects are followed only to https addresses.
+3. Checks the archive's SHA-256 against `SHA256SUMS` and stops on a mismatch. This catches a damaged or swapped download. It cannot prove who built the release, because the checksums come from the same place as the archive.
+4. Lists the archive's entries and refuses one that would land outside the target directory. Then it unpacks into a temporary directory next to the install directory.
+5. Runs the new copy once (`applogger version`). A build that does not run on this machine is never installed.
+6. Renames the unpacked directory into place. A failed install leaves nothing behind.
+7. Runs App Logger with your arguments.
+
+**Later runs.** The install is reused and nothing is downloaded. The launcher prints nothing of its own.
+
+**Another version is installed.** An older install is replaced with this package's version; a `conf/applogger.conf` in the install directory is kept. If App Logger runs as a service, restart it afterwards (`applogger service restart`). A newer install is used as it is: the launcher never downgrades, unless you ask for a version with `APPLOGGER_VERSION`.
+
+The launcher writes its own messages to standard error, so standard output holds only what App Logger wrote.
+
+## Where it installs
+
+The same per-user directory, with the same layout, as `install.sh` and `install.ps1`:
+
+| OS | Install directory |
+|---|---|
+| macOS, Linux | `~/.local/share/applogger` |
+| Windows | `%LOCALAPPDATA%\Programs\AppLogger` |
+
+It is not installed into the npx cache. `applogger service install` writes absolute paths into the service definition, and the npx cache is temporary, so a service must not point into it. With a fixed directory, a service installed through `npx` keeps working after the cache is cleared, and the installers and `npx` share one install.
+
+Differences from the installers:
+
+- The launcher does not create the `~/.local/bin/applogger` link and does not change your `PATH` or your shell start-up file. To get the `applogger` command without `npx`, run the installer once; it upgrades the same directory.
+- Plain `http://` release mirrors are refused.
+- It installs this package's version, not the latest release.
+- It adds one small file to the install directory, `.applogger-npx.json`. It records the installed version so that later runs do not have to start Java to ask.
+
+## Environment variables
+
+The same names as the installers use.
+
+| Variable | Meaning |
+|---|---|
+| `APPLOGGER_VERSION` | Install this release (for example `0.1.0`) instead of the package's version. Replaces another installed version, older or newer. |
+| `APPLOGGER_INSTALL_DIR` | Install directory. It must be a directory of its own: empty, absent, or an earlier App Logger. |
+| `APPLOGGER_BASE_URL` | A release mirror: an `https` URL, or a local directory laid out like the releases page (`download/v<version>/SHA256SUMS` and the archive next to it). A `file://` URL also names a local directory. |
+
+`APPLOGGER_BIN_DIR` and `APPLOGGER_NO_PATH_UPDATE` have no effect: the launcher makes no command link and never changes the `PATH`.
+
+Behind a proxy: Node.js 24 and later use `HTTPS_PROXY` when `NODE_USE_ENV_PROXY=1` is set. On older Node.js versions, download the release files yourself and point `APPLOGGER_BASE_URL` at the directory.
+
+## Errors
+
+The launcher exits with code 1 and a message on standard error when:
+
+- **The release does not exist.** The message names the URL it looked for and the releases page. This also happens when this package is newer than the newest GitHub release.
+- **The release has no build for your OS or CPU**, or the OS or CPU is not supported at all (for example Alpine Linux, which uses musl). With Java 17 or newer you can run the plain JAR instead.
+- **There is no network connection**, or the server answers with an error.
+- **The checksum does not match.** Nothing is installed.
+- **`tar` is not found.**
+- **The install directory holds something else.** Nothing in it is touched.
+
+## Windows notes
+
+App Logger's Windows launcher is a batch file (`bin\applogger.bat`). Node.js does not start batch files directly (see CVE-2024-27980), so the launcher starts `cmd.exe` itself, with a command line it builds: each argument is quoted for the program that finally receives it, and every character that `cmd.exe` treats specially is escaped. It does not use `shell: true`.
+
+- An argument that contains a line break is refused. A batch file cannot receive one.
+- An argument of the unusual form `%NAME:text=other%`, where `NAME` is an environment variable that exists, may be changed by `cmd.exe`. Plain `%NAME%` and `%` are passed unchanged.
+- Ctrl+C reaches App Logger directly from the console. `cmd.exe` may then ask "Terminate batch job (Y/N)?", as it does when you run `applogger.bat` yourself.
+
+On macOS and Linux, `bin/applogger` is started directly with the argument array, and SIGINT, SIGTERM and SIGHUP are passed on to it.
+
+## Design: why the launcher unpacks the archive itself
+
+The launcher could have run `install.sh` or `install.ps1` instead. It does not, for these reasons:
+
+- The installers are not part of a release. They would have to be copied into this package, where they can drift from the originals, or downloaded and run without a checksum.
+- They also change the `PATH`, edit shell start-up files and print next steps for a command the `npx` user did not ask for.
+- `install.ps1` would need PowerShell to be started from Node.js, with its own quoting rules.
+- The steps that matter (pick the archive, verify the checksum, unpack next to the install directory, check that it runs, rename into place, keep the old version when anything fails) are small, and in Node.js they are covered by tests that run on every OS without a network.
+
+The launcher uses the system `tar` to unpack. On Windows it calls `%SystemRoot%\System32\tar.exe` by its full path; that `tar` also reads `.zip`.
+
+## Uninstall
+
+1. If you installed a service: `npx @yarlisai/app-logger service uninstall`.
+2. Delete the install directory (`~/.local/share/applogger`, or `%LOCALAPPDATA%\Programs\AppLogger` on Windows).
+3. Optional: `npm cache clean --force` clears the npx cache, which holds this launcher.
+
+The launcher creates nothing else.
+
+## Tests
+
+```sh
+cd npm
+node --test
+```
+
+The tests use Node's built-in test runner and no network. They build a small stand-in release in a temporary directory, install it through the real launcher and run it. CI runs them on Linux, macOS and Windows.
+
+## For the maintainer: publishing
+
+Publishing to npm is a manual step. No workflow in this repository publishes the package. Until it is published, `npx @yarlisai/app-logger` fails with npm's "404 Not Found"; the launcher can still be run from a checkout with `node npm/bin/applogger.js <arguments>`.
+
+The package version must equal the repository's `VERSION` file. A test checks it, and `npm pack` and `npm publish` refuse to run when they differ.
+
+1. Release App Logger first: push the `vX.Y.Z` tag and wait for the Release workflow to publish the archives and `SHA256SUMS`. The launcher installs the GitHub release with its own version number, so the release must exist before the package does.
+2. Check the launcher against the real release, into a scratch directory:
+   ```sh
+   APPLOGGER_INSTALL_DIR=/tmp/applogger-check node npm/bin/applogger.js version
+   ```
+3. Run the tests and look at what would be published:
+   ```sh
+   cd npm
+   node --test
+   npm pack --dry-run
+   ```
+   The list must hold `bin/`, `lib/`, `package.json`, `README.md`, `LICENSE` and `NOTICE`, and nothing else. `LICENSE` and `NOTICE` are copied from the repository root when the package is packed.
+4. Publish, signed in to npm as a member of the `@yarlisai` organisation with publish rights:
+   ```sh
+   npm publish
+   ```
+   `publishConfig.access` is `public`, which a scoped package needs to be installable by everyone.
+
+For the next release, change the version in `VERSION`, `.claude-plugin/plugin.json` and `npm/package.json` together.
