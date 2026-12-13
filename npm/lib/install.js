@@ -227,7 +227,7 @@ function describeSourceError(error, settings, what) {
     return new LauncherError(
       `could not download ${what}: no connection to ${error.location}\n` +
         `  ${error.detail}\n` +
-        '  Check the network connection. Behind a proxy, Node.js 24 and later use HTTPS_PROXY when\n' +
+        '  Check the network connection. Behind a proxy, recent Node.js versions use HTTPS_PROXY when\n' +
         '  NODE_USE_ENV_PROXY=1 is set. APPLOGGER_BASE_URL can name an https mirror or a local directory.\n' +
         '  Nothing was installed.',
     );

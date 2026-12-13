@@ -71,7 +71,7 @@ The same names as the installers use.
 
 `APPLOGGER_BIN_DIR` and `APPLOGGER_NO_PATH_UPDATE` have no effect: the launcher makes no command link and never changes the `PATH`.
 
-Behind a proxy: Node.js 24 and later use `HTTPS_PROXY` when `NODE_USE_ENV_PROXY=1` is set. On older Node.js versions, download the release files yourself and point `APPLOGGER_BASE_URL` at the directory.
+Behind a proxy: recent Node.js versions use `HTTPS_PROXY` when `NODE_USE_ENV_PROXY=1` is set (see the Node.js documentation for your version). Otherwise, download the release files yourself and point `APPLOGGER_BASE_URL` at the directory.
 
 ## Errors
 
