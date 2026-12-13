@@ -141,20 +141,22 @@ Restart on failure:
 ## Commands and options
 
 ```text
-applogger service install   [--scope user|system] [--name NAME] [--config FILE] [--mode auto|native|task]
-                            [--run-as USER[:GROUP]] [--force] [--dry-run]
+applogger service install   [--scope user|system] [--name NAME] [--config FILE]
+                            [--start always|on-demand|scheduled] [--window HH:MM-HH:MM] [--days LIST]
+                            [--mode auto|native|task] [--run-as USER[:GROUP]] [--force] [--dry-run]
 applogger service uninstall [--scope user|system] [--name NAME]
 applogger service start|stop|restart|status [--scope user|system] [--name NAME]
-applogger service print     [--scope user|system] [--name NAME] [--config FILE] [--mode auto|native|task] [--run-as USER[:GROUP]]
+applogger service print     [--scope user|system] [--name NAME] [--config FILE]
+                            [--start …] [--window …] [--days …] [--mode auto|native|task] [--run-as USER[:GROUP]]
 applogger service help      (also: applogger help service)
 ```
 
 | Command | Does |
 |---|---|
-| `install` | Writes the definition, enables start at boot/login, starts the service now. Re-running it replaces the definition and restarts the service. |
+| `install` | Writes the definition, enables start at boot/login, starts the service now. Re-running it replaces the definition and restarts the service. `--start on-demand` and `--start scheduled` change this: see [When the service runs](#when-the-service-runs). |
 | `uninstall` | Stops the service and removes its definition. Your config and logs stay. Prints "is not installed; nothing to do" if there is nothing to remove. |
 | `start` | Starts the installed service. |
-| `stop` | Stops it. It starts again at the next boot or login. |
+| `stop` | Stops it. An always-on service starts again at the next boot or login, a scheduled one also at its next window start, an on-demand one only when you start it. |
 | `restart` | Stops and starts it. |
 | `status` | Prints state, definition location, log location and health URL. |
 | `print` | Prints the definition `install` would write. Changes nothing. |
@@ -164,6 +166,9 @@ applogger service help      (also: applogger help service)
 | `--scope user\|system` | `user` | Per-user service or machine-wide service. |
 | `--name NAME` | `applogger` | Instance name: 1–32 characters from `A-Z a-z 0-9 . _ -`, starting with a letter or digit. Use the same `--name` and `--scope` for every later command. |
 | `--config FILE` | lookup order | Config file for `install` and `print`. A leading `~` is expanded. Without it: `APPLOGGER_CONFIG` (a missing file is an error), then for user scope `./applogger.conf` and the user config directory, then the system config directory and `<install>/conf`. System scope skips the two user locations. |
+| `--start always\|on-demand\|scheduled` | `always` | `install` and `print` only: when the service runs. See [When the service runs](#when-the-service-runs). |
+| `--window HH:MM-HH:MM` | | Run window of a scheduled service, local time, 24-hour clock. Given alone it implies `--start scheduled`. |
+| `--days LIST` | `daily` | Days the window starts on: `mon-fri`, `mon,wed,sat`, `fri-mon` or `daily`. |
 | `--mode auto\|native\|task` | `auto` | Windows only; see [Windows](#windows). Ignored with a note elsewhere. |
 | `--run-as USER[:GROUP]` | root | Linux and macOS, `--scope system`, `install` and `print` only: run the service as this account (systemd `User=`/`Group=`, launchd `UserName`/`GroupName`). Names: letters, digits, `_ . -`, starting with a letter or `_`, at most 32 characters. |
 | `--force` | | With `install` only: install a system service even though its files are not root-owned. Not recommended. |
@@ -192,6 +197,74 @@ $ echo $?
 `install` refuses to run when App Logger was started from a classes directory instead
 of a JAR, because a service needs a stable JAR. Use a release archive or
 `java -jar applogger.jar`.
+
+## When the service runs
+
+| `--start` | When it runs | After a crash |
+|---|---|---|
+| `always` (default) | From boot (`--scope system`) or login (`--scope user`). `install` starts it now. | Restarted. |
+| `on-demand` | Only after `applogger service start`, until `applogger service stop` or the next restart of the machine. `install` does not start it, and nothing starts it at boot or login. | Restarted while it is started. |
+| `scheduled` | Inside `--window HH:MM-HH:MM` on `--days`. It is started at the window start and at boot or login, and exits by itself when the window ends. `install` starts it now only if the window is open. | Restarted inside the window. |
+
+`install` prints a `Starts:` line with the choice. To change the mode, run `install`
+again with the new options: it replaces the definition.
+
+```text
+$ applogger service install --start on-demand --config ~/.config/applogger/applogger.conf
+Installed App Logger service 'applogger' as a launchd agent. It is not running.
+  Starts:     on demand: only when you start it, until it is stopped or the machine restarts (not at login)
+  Start:      applogger service start
+```
+
+### Schedule syntax
+
+- `--window HH:MM-HH:MM`: start and end as local wall-clock time on the 24-hour
+  clock (`00:00` to `23:59`). The start is inside the window, the end is not.
+- An end before the start crosses midnight and belongs to the day it starts on:
+  `--window 22:00-06:00 --days fri` runs from Friday 22:00 to Saturday 06:00.
+- `--days`: three-letter or full English day names, separated by commas, with ranges
+  (`mon-fri`; `fri-mon` wraps over the weekend), or `daily`. Default `daily`.
+- Start and end must differ. To run all day on some days only, use `00:00-23:59`.
+- Times follow the machine's time zone, including daylight-saving changes.
+
+### How a schedule is carried out
+
+A scheduled service runs `applogger run --config … --window … --days …`. The window is
+enforced by App Logger itself:
+
+- Started outside the window, it logs `outside the run window …: not starting. Next
+  start: …` and exits with code 0.
+- Inside the window it checks the clock at least every 20 seconds. When the window
+  has ended it logs `the run window … has ended: stopping`, closes the HTTP server
+  and exits with code 0. A suspended laptop or a changed clock is noticed the same way.
+- Exit code 0 is a normal end for every service manager, so nothing restarts it.
+
+The operating system only has to start it:
+
+| OS | Started by | Definition |
+|---|---|---|
+| Linux | `<name>.timer` (`OnCalendar=…`, `Persistent=true`) next to the unit, plus the enabled unit at boot or login | `service print` shows both files |
+| macOS | `StartCalendarInterval` (one entry per day) and `RunAtLoad`; `KeepAlive` only after a failed exit | one plist |
+| Windows | a weekly `CalendarTrigger` next to the boot or logon trigger | a Task Scheduler task, also for `--scope system` |
+
+A start missed because the machine was off or asleep is made up for at the next boot,
+login or wake-up; if the window is over by then, App Logger exits at once.
+
+### On demand on each OS
+
+| OS | What `install --start on-demand` registers |
+|---|---|
+| Linux | The unit file, not enabled and not started. `service start` is `systemctl start`. |
+| macOS | The plist with `RunAtLoad` false, loaded but not started. It is restarted only after a crash (`KeepAlive` → `Crashed`). |
+| Windows, native service | Startup type Manual, not started. Crash recovery stays on. |
+| Windows, task | A task without triggers. `service start` is `schtasks /Run`. |
+
+### Windows: one mechanism at a time
+
+A system-scope install checks whether the other mechanism (native service or Task
+Scheduler task) already holds a service of the same name and removes it first, so a
+service is never registered twice. This is what happens when an always-on native
+service is re-installed as scheduled.
 
 ## Linux (systemd)
 

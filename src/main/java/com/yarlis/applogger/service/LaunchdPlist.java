@@ -4,6 +4,10 @@
  */
 package com.yarlis.applogger.service;
 
+import com.yarlis.applogger.util.RunWindow;
+
+import java.time.DayOfWeek;
+
 /**
  * Renders a launchd property list (LaunchAgent or LaunchDaemon) for App Logger.
  * Pure: no I/O. Every value is XML-escaped.
@@ -34,9 +38,28 @@ public final class LaunchdPlist {
         }
         sb.append("  </array>\n");
         key(sb, "RunAtLoad");
-        sb.append("  <true/>\n");
+        sb.append(spec.startMode() == StartMode.ON_DEMAND ? "  <false/>\n" : "  <true/>\n");
         key(sb, "KeepAlive");
-        sb.append("  <true/>\n");
+        switch (spec.startMode()) {
+            case ON_DEMAND:
+                // Restart after a crash (a fatal signal) only. Not SuccessfulExit: launchd
+                // documents that key as implying RunAtLoad, which would start the job at
+                // every login.
+                keepAlive(sb, "Crashed", true);
+                break;
+            case SCHEDULED:
+                // Restart after a failure, but not after exit code 0: that is how the
+                // process ends when its window is over.
+                keepAlive(sb, "SuccessfulExit", false);
+                break;
+            default:
+                sb.append("  <true/>\n");
+                break;
+        }
+        if (spec.window() != null) {
+            key(sb, "StartCalendarInterval");
+            calendar(sb, spec.window());
+        }
         key(sb, "ProcessType");
         string(sb, "  ", "Background");
         key(sb, "ThrottleInterval");
@@ -60,6 +83,37 @@ public final class LaunchdPlist {
         sb.append("</dict>\n");
         sb.append("</plist>\n");
         return sb.toString();
+    }
+
+    /** One start per chosen weekday; launchd counts Sunday as 0. */
+    private static void calendar(StringBuilder sb, RunWindow window) {
+        sb.append("  <array>\n");
+        if (window.everyDay()) {
+            calendarEntry(sb, window, -1);
+        } else {
+            for (DayOfWeek day : window.days()) {
+                calendarEntry(sb, window, day.getValue() % 7);
+            }
+        }
+        sb.append("  </array>\n");
+    }
+
+    private static void calendarEntry(StringBuilder sb, RunWindow window, int weekday) {
+        sb.append("    <dict>\n");
+        if (weekday >= 0) {
+            sb.append("      <key>Weekday</key>\n      <integer>").append(weekday).append("</integer>\n");
+        }
+        sb.append("      <key>Hour</key>\n      <integer>").append(window.start().getHour()).append("</integer>\n");
+        sb.append("      <key>Minute</key>\n      <integer>").append(window.start().getMinute())
+                .append("</integer>\n");
+        sb.append("    </dict>\n");
+    }
+
+    private static void keepAlive(StringBuilder sb, String condition, boolean value) {
+        sb.append("  <dict>\n");
+        sb.append("    <key>").append(condition).append("</key>\n");
+        sb.append("    <").append(value).append("/>\n");
+        sb.append("  </dict>\n");
     }
 
     private static void key(StringBuilder sb, String key) {

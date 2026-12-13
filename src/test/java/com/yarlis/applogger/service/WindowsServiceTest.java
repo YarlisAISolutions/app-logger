@@ -93,7 +93,7 @@ public class WindowsServiceTest {
         Assert.contains(f.err(), "administrator rights");
         Assert.contains(f.err(), "Run as administrator");
         Assert.contains(f.err(), "service install --scope system --config");
-        Assert.eq(List.of("whoami /groups"), f.commands());
+        Assert.eq(List.of("whoami /groups", "whoami /groups"), f.commands());
     }
 
     @Test
@@ -104,8 +104,10 @@ public class WindowsServiceTest {
         Assert.eq(0, f.run("install", "--scope", "system", "--name", "e2e", "--config", f.config.toString()), f.all());
         List<String> commands = f.commands();
         Assert.eq(List.of("whoami /groups"), commands.subList(0, 1));
-        Assert.eq(2, commands.size());
-        String script = commands.get(1);
+        // Elevated: looks for a Task Scheduler installation to replace, then installs.
+        Assert.contains(commands.get(1), "Get-ScheduledTask -TaskPath '\\AppLogger\\' -TaskName 'e2e'");
+        Assert.eq(4, commands.size());
+        String script = commands.get(3);
         Assert.isTrue(script.startsWith("PS> $ErrorActionPreference = 'Stop'"), script);
         Assert.contains(script, "$name = 'AppLogger-e2e'");
         Assert.contains(script, "New-Service -Name $name -BinaryPathName '\"C:\\Program Files\\App Logger\\runtime\\bin\\java.exe\""
@@ -261,7 +263,7 @@ public class WindowsServiceTest {
         Assert.contains(f.out(), "note: A system service needs administrator rights");
         Assert.contains(f.out(), "would run PowerShell (-EncodedCommand):");
         Assert.contains(f.out(), "New-Service -Name $name");
-        Assert.eq(List.of("whoami /groups"), f.commands());
+        Assert.eq(List.of("whoami /groups", "whoami /groups"), f.commands());
 
         Fixture t = new Fixture(Platform.OS.WINDOWS);
         Assert.eq(0, t.run("install", "--dry-run", "--config", t.config.toString()), t.all());

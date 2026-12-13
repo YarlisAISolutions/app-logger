@@ -60,6 +60,10 @@ final class WindowsTaskServiceManager implements ServiceManager {
         } finally {
             ctx.deleteFile(file);
         }
+        if (spec.startMode() == StartMode.ON_DEMAND) {
+            return;   // registered without a trigger; 'service start' runs it
+        }
+        // Scheduled: outside its window the process exits at once with 0.
         List<String> run = List.of("schtasks", "/Run", "/TN", task);
         ServiceContext.check(ctx.exec(run), "Starting scheduled task " + task, run,
                 "The task is registered and starts at the next " + (spec.scope() == Scope.SYSTEM ? "boot" : "logon")

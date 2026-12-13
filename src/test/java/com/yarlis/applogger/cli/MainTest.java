@@ -290,6 +290,91 @@ public class MainTest {
         Assert.isTrue(port.get() != null && port.get() > 0, "started on " + port.get());
     }
 
+    /** A clock the test moves by hand; 2026-12-14 is a Monday. */
+    private static final class TestClock extends java.time.Clock {
+        private volatile java.time.Instant now;
+
+        TestClock(String localDateTime) {
+            set(localDateTime);
+        }
+
+        void set(String localDateTime) {
+            now = java.time.LocalDateTime.parse(localDateTime).toInstant(java.time.ZoneOffset.UTC);
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return java.time.ZoneOffset.UTC;
+        }
+
+        @Override
+        public java.time.Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public java.time.Instant instant() {
+            return now;
+        }
+    }
+
+    @Test
+    public void runOutsideItsWindowExitsCleanlyWithoutStarting() throws Exception {
+        Path log = Temp.file(dir, "window.log", "line\n");
+        java.time.Clock before = RunCommand.clock;
+        RunCommand.clock = new TestClock("2026-12-14T07:00:00");
+        RunCommand.onStarted = app -> {
+            throw new AssertionError("must not start outside the window");
+        };
+        try {
+            Run r = run("run", "--file", log.toString(), "--port", "0", "--window", "08:00-18:00", "--days", "mon-fri");
+            Assert.eq(0, r.code(), r.err());
+        } finally {
+            RunCommand.onStarted = null;
+            RunCommand.clock = before;
+        }
+    }
+
+    @Test
+    public void runStopsWhenItsWindowEnds() throws Exception {
+        Path log = Temp.file(dir, "window.log", "line\n");
+        java.time.Clock before = RunCommand.clock;
+        long pollBefore = RunCommand.windowPollMillis;
+        TestClock clock = new TestClock("2026-12-14T17:59:00");
+        RunCommand.clock = clock;
+        RunCommand.windowPollMillis = 50;
+        AtomicReference<String> health = new AtomicReference<>();
+        // Listening inside the window; then the wall clock passes its end and nobody calls close().
+        RunCommand.onStarted = app -> {
+            try {
+                health.set(fetch(app, "/api/v1/health"));
+            } catch (Exception e) {
+                health.set(String.valueOf(e));
+            }
+            clock.set("2026-12-14T18:00:00");
+        };
+        try {
+            Run r = run("run", "--file", log.toString(), "--port", "0", "--window", "08:00-18:00");
+            Assert.eq(0, r.code(), r.err());
+            Assert.contains(health.get(), "\"status\":\"UP\"");
+        } finally {
+            RunCommand.onStarted = null;
+            RunCommand.clock = before;
+            RunCommand.windowPollMillis = pollBefore;
+        }
+    }
+
+    @Test
+    public void runWindowOptionsAreChecked() throws Exception {
+        Path log = Temp.file(dir, "window.log", "line\n");
+        Run days = run("run", "--file", log.toString(), "--days", "mon-fri");
+        Assert.eq(2, days.code());
+        Assert.contains(days.err(), "--days only applies together with --window HH:MM-HH:MM");
+        Run bad = run("run", "--file", log.toString(), "--window", "25:00-26:00");
+        Assert.eq(2, bad.code());
+        Assert.contains(bad.err(), "25:00 is not a time of day");
+    }
+
     @Test
     public void runFailsClearlyWhenThePortIsInUse() throws Exception {
         Path log = Temp.file(dir, "app.log", "x\n");

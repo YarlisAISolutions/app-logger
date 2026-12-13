@@ -404,7 +404,7 @@ applogger [command] [options]
 
   setup    [--config FILE]            Interactive first-run wizard
   init     [--config FILE] [--force]  Write an annotated example config
-  run      [--config FILE] [--log-file FILE]
+  run      [--config FILE] [--log-file FILE] [--window HH:MM-HH:MM [--days LIST]]
            or ad hoc: --file PATH [--file PATH…] [--lines N] [--interval D]
                       [--port P] [--host H] [--token T]
   check    [--config FILE]            Validate config, resolve paths, print a table
@@ -427,6 +427,15 @@ applogger [command] [options]
   (command-line arguments are visible to other local users). A non-loopback `--host`
   without a token is a usage error. Bind failures distinguish "the port is already in
   use" from an address that is not on this machine.
+- `run --window HH:MM-HH:MM [--days LIST]` (both forms of `run`) limits the run to a
+  **run window** (`util.RunWindow`): local wall-clock time, start inclusive, end
+  exclusive; an end before the start crosses midnight and belongs to its start day;
+  `LIST` is `daily` (default) or comma-separated days and ranges (`mon-fri`,
+  `mon,wed,sat`, `fri-mon`). Start equal to end, an invalid time or day, and `--days`
+  without `--window` are usage errors. Outside the window `run` logs why and returns
+  `0` without binding the port. Inside it, a daemon thread checks the clock at least
+  every 20 s and closes the `App` when the window has ended; `run` then returns `0`.
+  Exit code `0` in both cases is what keeps service managers from restarting it.
 - `help service` prints the full `service` help (owned by `ServiceCli`).
 - `OutOfMemoryError` → exit 1 with advice to lower `lines`/`max-scan-bytes` or raise
   `-Xmx` through `APPLOGGER_JAVA_OPTS`.
@@ -441,6 +450,10 @@ applogger [command] [options]
   32-char token), where to save the config, then **run mode**: (1) run now in the
   foreground, (2) install as a background service for this user, (3) install as a
   system service (needs admin/sudo), (4) save only. Mode 2 calls `ServiceCli`.
+  Before installing a service (modes 2 and 3 as root) it asks **when the service
+  should run**: (1) always, (2) on demand, (3) on a schedule, which asks for the hours
+  (default `08:00-18:00`) and days (default `mon-fri`) and repeats on invalid input;
+  the answer is passed as `--start …` (and `--window`/`--days`).
   The default save location is the user config directory, or the system config
   directory when the wizard runs as root/elevated. Mode 3 calls `ServiceCli` only when
   running as root/elevated; otherwise it saves the config and prints the exact
@@ -472,15 +485,45 @@ public final class App implements AutoCloseable {
 
 ```text
 applogger service install   [--scope user|system] [--name NAME] [--config FILE] [--mode auto|native|task]
+                            [--start always|on-demand|scheduled] [--window HH:MM-HH:MM] [--days LIST]
                             [--run-as USER[:GROUP]] [--force] [--dry-run]
 applogger service uninstall [--scope …] [--name NAME]
 applogger service start|stop|restart|status [--scope …] [--name NAME]
-applogger service print     [--scope …] [--name NAME] [--config FILE] [--mode …] [--run-as …]   # change nothing
+applogger service print     [--scope …] [--name NAME] [--config FILE] [--mode …] [--run-as …]
+                            [--start …] [--window …] [--days …]                                  # change nothing
 ```
 
 - Default scope `user`; default name `applogger`. `--mode` is Windows-only.
 - Service names: 1–32 characters, `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`.
 - `status` exit codes: `0` running, `3` stopped, `4` not installed, `1` unknown.
+- **Start mode** (`--start`, `install` and `print` only; `StartMode`, carried in
+  `ServiceSpec.startMode()` and `ServiceSpec.window()`):
+  - `always` (default): enabled at boot/login, started by `install`, restarted when it
+    stops unexpectedly. The definitions are exactly those of 0.1.0.
+  - `on-demand`: registered but neither enabled nor started; runs from `service start`
+    until `service stop` or a restart of the machine. systemd: unit written, not
+    enabled (an earlier install is `disable --now`d). launchd: `RunAtLoad` false,
+    `KeepAlive` = `{Crashed: true}`, bootstrapped but not kickstarted
+    (`SuccessfulExit` must not be used here: launchd treats it as run-at-load).
+    Windows service: `-StartupType Manual`, no `Start-Service`. Windows task: no
+    `<Triggers>` element, no `schtasks /Run`.
+  - `scheduled`: needs `--window`; `--window` alone implies it; `--window`/`--days`
+    with another mode is a usage error. The service command line gets
+    `--window <HH:MM-HH:MM> --days <list>` (§7), so App Logger ends itself with exit
+    code 0 outside the window. The OS starts it at boot/login and at each window
+    start: systemd `<name>.timer` (`SystemdTimer.render`: `OnCalendar=[Mon,…] *-*-*
+    HH:MM:00`, `Persistent=true`, `WantedBy=timers.target`; enabled together with the
+    unit; removed by `uninstall` and by a later install with another mode); launchd
+    `StartCalendarInterval` (one dict per day, Sunday = 0; a single dict without
+    `Weekday` for every day), `RunAtLoad` true, `KeepAlive` = `{SuccessfulExit:
+    false}`; Windows task: a `CalendarTrigger` with `ScheduleByWeek` next to the
+    boot/logon trigger. Windows system scope uses Task Scheduler for a scheduled
+    service (the SCM has no schedule); `--mode native` with it is a usage error.
+  - `install` and `--dry-run` print a `Starts:` line; an on-demand install prints "It
+    is not running." and the `service start` command.
+- **Windows, system scope, one mechanism**: when elevated, `install` asks the other
+  mechanism (native service / task) for its status and uninstalls it first if it holds
+  a service of that name.
 - `--run-as USER[:GROUP]` (Linux/macOS, system scope only; `install` and `print`):
   run the service as that account — systemd `User=`/`Group=`, launchd
   `UserName`/`GroupName`. Default root. `install` prints a `Runs as:` line and a note
@@ -530,8 +573,8 @@ default `applogger`.
 Design rules:
 
 - **Pure renderers** produce the definition text and are unit-tested on every OS:
-  `SystemdUnit.render(spec)`, `LaunchdPlist.render(spec)`, `WindowsTaskXml.render(spec)`,
-  `WindowsServiceScript.render(spec)`.
+  `SystemdUnit.render(spec)`, `SystemdTimer.render(spec)`, `LaunchdPlist.render(spec)`,
+  `WindowsTaskXml.render(spec)`, `WindowsServiceScript.render(spec)`.
 - All external commands go through a `CommandRunner` interface (ProcessBuilder
   implementation + a fake for tests) with a timeout and captured output.
 - systemd: `Restart=on-failure`, `RestartSec=5`, `NoNewPrivileges=true`,

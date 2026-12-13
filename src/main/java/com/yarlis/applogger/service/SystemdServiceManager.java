@@ -59,9 +59,18 @@ final class SystemdServiceManager implements ServiceManager {
                 : "journalctl --user-unit " + unit + " -f";
     }
 
+    /** The timer of a scheduled service, next to {@link #unitFile}. */
+    Path timerFile(ServiceSpec spec) {
+        return unitFile(spec).resolveSibling(ServiceNames.systemdTimer(spec.name()));
+    }
+
     @Override
     public String describe(ServiceSpec spec) {
-        return SystemdUnit.render(spec);
+        String unit = SystemdUnit.render(spec);
+        if (spec.startMode() != StartMode.SCHEDULED) {
+            return unit;
+        }
+        return unit + "\n# ---- " + timerFile(spec) + " ----\n" + SystemdTimer.render(spec);
     }
 
     @Override
@@ -70,6 +79,10 @@ final class SystemdServiceManager implements ServiceManager {
             return List.of();
         }
         String user = ctx.userName == null || ctx.userName.isBlank() ? "$USER" : ctx.userName;
+        if (spec.startMode() == StartMode.ON_DEMAND) {
+            return List.of("A user service runs only while you are logged in. To keep it running after logout,"
+                    + " run once: sudo loginctl enable-linger " + Text.sh(user));
+        }
         return List.of("A user service runs only while you are logged in. To keep it running after logout"
                 + " and start it at boot, run once: sudo loginctl enable-linger " + Text.sh(user));
     }
@@ -81,10 +94,34 @@ final class SystemdServiceManager implements ServiceManager {
         requireSystemd();
         requirePrivileges(spec);
         Path unit = unitFile(spec);
+        Path timer = timerFile(spec);
         boolean existed = ctx.isRegularFile(unit);
-        ctx.writeFile(unit, SystemdUnit.render(spec).getBytes(StandardCharsets.UTF_8), true);
         String name = ServiceNames.systemdUnit(spec.name());
+        String timerName = ServiceNames.systemdTimer(spec.name());
+        boolean scheduled = spec.startMode() == StartMode.SCHEDULED;
+        if (!scheduled && ctx.isRegularFile(timer)) {
+            // The service was scheduled before: its timer must not start it any more.
+            ctx.exec(systemctl(spec, "disable", "--now", timerName));
+            ctx.deleteFile(timer);
+        }
+        ctx.writeFile(unit, SystemdUnit.render(spec).getBytes(StandardCharsets.UTF_8), true);
+        if (scheduled) {
+            ctx.writeFile(timer, SystemdTimer.render(spec).getBytes(StandardCharsets.UTF_8), true);
+        }
         run(spec, "Reloading systemd", "daemon-reload");
+        if (spec.startMode() == StartMode.ON_DEMAND) {
+            if (existed) {
+                // It may be enabled and running from an earlier install: on demand means neither.
+                run(spec, "Disabling and stopping " + name, "disable", "--now", name);
+            }
+            return;
+        }
+        if (scheduled) {
+            run(spec, "Enabling and starting " + timerName, "enable", "--now", timerName);
+            // A changed OnCalendar only takes effect when the running timer is restarted.
+            run(spec, "Restarting " + timerName + " with the new definition", "restart", timerName);
+        }
+        // Scheduled too: at boot or login the service starts and, outside its window, exits at once.
         run(spec, "Enabling and starting " + name, "enable", "--now", name);
         if (existed) {
             // enable --now does not restart a running service: apply the new definition.
@@ -96,18 +133,30 @@ final class SystemdServiceManager implements ServiceManager {
     public boolean uninstall(ServiceSpec spec) throws ServiceException {
         requireSystemd();
         Path unit = unitFile(spec);
-        if (!ctx.isRegularFile(unit)) {
+        Path timer = timerFile(spec);
+        if (!ctx.isRegularFile(unit) && !ctx.isRegularFile(timer)) {
             return false;
         }
         requirePrivileges(spec);
         String name = ServiceNames.systemdUnit(spec.name());
-        List<String> disable = systemctl(spec, "disable", "--now", name);
-        CommandRunner.Result result = ctx.exec(disable);
-        if (!result.ok()) {
-            Log.warn("'" + ServiceContext.display(disable) + "' failed, removing the unit anyway: "
-                    + result.output().strip());
+        if (ctx.isRegularFile(timer)) {
+            List<String> disableTimer = systemctl(spec, "disable", "--now", ServiceNames.systemdTimer(spec.name()));
+            CommandRunner.Result result = ctx.exec(disableTimer);
+            if (!result.ok()) {
+                Log.warn("'" + ServiceContext.display(disableTimer) + "' failed, removing the timer anyway: "
+                        + result.output().strip());
+            }
+            ctx.deleteFile(timer);
         }
-        ctx.deleteFile(unit);
+        if (ctx.isRegularFile(unit)) {
+            List<String> disable = systemctl(spec, "disable", "--now", name);
+            CommandRunner.Result result = ctx.exec(disable);
+            if (!result.ok()) {
+                Log.warn("'" + ServiceContext.display(disable) + "' failed, removing the unit anyway: "
+                        + result.output().strip());
+            }
+            ctx.deleteFile(unit);
+        }
         run(spec, "Reloading systemd", "daemon-reload");
         ctx.exec(systemctl(spec, "reset-failed", name));   // forget a failed state; may legitimately fail
         return true;
@@ -139,6 +188,9 @@ final class SystemdServiceManager implements ServiceManager {
         CommandRunner.Result enabled = ctx.query(systemctl(spec, "is-enabled", name));
         String state = firstLine(active.output());
         String detail = state + (enabled.output().isBlank() ? "" : ", " + firstLine(enabled.output()));
+        if (ctx.isRegularFile(timerFile(spec))) {
+            detail += ", scheduled by " + ServiceNames.systemdTimer(spec.name());
+        }
         switch (state) {
             case "active":
             case "reloading":
