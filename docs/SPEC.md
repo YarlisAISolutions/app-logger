@@ -499,7 +499,7 @@ applogger service print     [--scope …] [--name NAME] [--config FILE] [--mode 
 - **Start mode** (`--start`, `install` and `print` only; `StartMode`, carried in
   `ServiceSpec.startMode()` and `ServiceSpec.window()`):
   - `always` (default): enabled at boot/login, started by `install`, restarted when it
-    stops unexpectedly. The definitions are exactly those of 0.1.0.
+    stops unexpectedly.
   - `on-demand`: registered but neither enabled nor started; runs from `service start`
     until `service stop` or a restart of the machine. systemd: unit written, not
     enabled (an earlier install is `disable --now`d). launchd: `RunAtLoad` false,
