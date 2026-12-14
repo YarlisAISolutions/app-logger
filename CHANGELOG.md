@@ -6,47 +6,7 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
 
 ## [Unreleased]
 
-### Added
-
-- **npx launcher.** A new npm package in `npm/`, `@yarlisai/app-logger`, runs App Logger
-  with `npx @yarlisai/app-logger <arguments>` on machines that already have Node.js 18
-  or newer. It holds no Java: on first use it downloads the release archive for the
-  machine, verifies its SHA-256 against the release's `SHA256SUMS`, unpacks it into the
-  directory the one-line installers use (`~/.local/share/applogger`, Windows
-  `%LOCALAPPDATA%\Programs\AppLogger`) and runs it; later runs reuse that install. A
-  service installed through `npx` therefore never points into the npx cache. The
-  package has no npm dependencies, and the Java build and tests still need only a JDK.
-  The release archive, the plain JAR and the installers are unchanged. Publishing the
-  package to npm is a manual step (`npm/README.md`).
-- **Start modes for the background service.** `applogger service install --start
-  always|on-demand|scheduled` chooses when the service runs. `always` is the behaviour
-  so far: from boot or login, restarted if it stops. `on-demand` only registers it; it
-  runs from `applogger service start` until it is stopped or the machine restarts.
-  `scheduled` runs it inside `--window HH:MM-HH:MM` on `--days` (for example
-  `--window 08:00-18:00 --days mon-fri`; `22:00-06:00` ends the next day) and lets it
-  exit by itself when the window ends. The schedule uses a systemd timer, launchd
-  `StartCalendarInterval` or a weekly Task Scheduler trigger. `install` and `--dry-run`
-  print a `Starts:` line, and the setup wizard asks which mode you want.
-- **`applogger run --window HH:MM-HH:MM [--days LIST]`** runs only inside that time of
-  day, with or without a service. Outside it nothing starts; when it ends App Logger
-  stops. Both exit with code 0.
-
-### Changed
-
-- **Windows, system scope:** installing with another mechanism than before (native
-  service or Task Scheduler task) now removes the earlier one first, so the same
-  service is never registered twice.
-
-### Fixed
-
-- **Build on machines with a stale `CLASSPATH`.** `java build/Build.java` failed with
-  `warning: [path] bad path element … error: warnings found and -Werror specified` when
-  the `CLASSPATH` environment variable listed a file that no longer exists (an IBM Db2
-  client install on Windows can leave such an entry). The main compile now passes its
-  own class path, as the overlay and test compiles already did, so the machine's
-  `CLASSPATH` never reaches `javac`. The build prints a note when a `CLASSPATH` is set.
-
-## [0.1.0] - 2026-12-09
+## [0.1.0] - 2026-12-13
 
 First public release.
 
@@ -107,7 +67,30 @@ First public release.
   hosted from pure Java through the Foreign Function & Memory API (Java 22+), and
   Windows Task Scheduler (user at logon, system at boot). `--name` for several
   instances, `--run-as USER[:GROUP]` for Linux and macOS system services, `--dry-run`,
-  and `status` exit codes 0/3/4.
+  and `status` exit codes 0/3/4. On Windows, system scope, installing with the other
+  mechanism (native service or Task Scheduler task) removes the earlier one first, so
+  the same service is never registered twice.
+- **npx launcher.** A new npm package in `npm/`, `@yarlisai/app-logger`, runs App Logger
+  with `npx @yarlisai/app-logger <arguments>` on machines that already have Node.js 18
+  or newer. It holds no Java: on first use it downloads the release archive for the
+  machine, verifies its SHA-256 against the release's `SHA256SUMS`, unpacks it into the
+  directory the one-line installers use (`~/.local/share/applogger`, Windows
+  `%LOCALAPPDATA%\Programs\AppLogger`) and runs it; later runs reuse that install. A
+  service installed through `npx` therefore never points into the npx cache. The
+  package has no npm dependencies, and the Java build and tests still need only a JDK.
+  Publishing the package to npm is a manual step (`npm/README.md`).
+- **Start modes for the background service.** `applogger service install --start
+  always|on-demand|scheduled` chooses when the service runs. `always` is the default:
+  from boot or login, restarted if it stops. `on-demand` only registers it; it
+  runs from `applogger service start` until it is stopped or the machine restarts.
+  `scheduled` runs it inside `--window HH:MM-HH:MM` on `--days` (for example
+  `--window 08:00-18:00 --days mon-fri`; `22:00-06:00` ends the next day) and lets it
+  exit by itself when the window ends. The schedule uses a systemd timer, launchd
+  `StartCalendarInterval` or a weekly Task Scheduler trigger. `install` and `--dry-run`
+  print a `Starts:` line, and the setup wizard asks which mode you want.
+- **`applogger run --window HH:MM-HH:MM [--days LIST]`** runs only inside that time of
+  day, with or without a service. Outside it nothing starts; when it ends App Logger
+  stops. Both exit with code 0.
 - **Own diagnostic log** with levels and size-based rotation (`[log]` section,
   `--log-file`); a failed rotation keeps writing and retries.
 - **Robustness.** Console output is always UTF-8 on Unix (non-ASCII log text never
@@ -117,7 +100,9 @@ First public release.
   JAR for Java 17+, and `SHA256SUMS`. A `Dockerfile` for building a container image.
 - **Build.** JDK-only build (`java build/Build.java`) and an in-repo test kit; no
   third-party dependencies anywhere. The build writes reproducible `.tar.gz` archives
-  itself, with every entry owned by root.
+  itself, with every entry owned by root. The compile passes its own class path, so a
+  stale `CLASSPATH` environment variable on the machine (an IBM Db2 client install on
+  Windows can leave one) never reaches `javac`; the build prints a note when one is set.
 
 ### Security
 
