@@ -71,7 +71,7 @@ Restart on failure:
 
    | OS | Install | Config |
    |---|---|---|
-   | Linux | `sudo tar xzf applogger-0.1.0-linux-x64.tar.gz -C /opt`, then `sudo mv /opt/applogger-0.1.0-linux-x64 /opt/applogger` | `/etc/applogger/applogger.conf` |
+   | Linux | `sudo tar xzf applogger-0.1.1-linux-x64.tar.gz -C /opt`, then `sudo mv /opt/applogger-0.1.1-linux-x64 /opt/applogger` | `/etc/applogger/applogger.conf` |
    | macOS | the same, under `/opt` (or `/usr/local`) | `/Library/Application Support/AppLogger/applogger.conf` |
    | Windows | `C:\Program Files\App Logger` (unpack from an elevated prompt) | `C:\Program Files\App Logger\conf\applogger.conf`, or `C:\ProgramData\AppLogger\applogger.conf` restricted with `icacls` |
 
@@ -406,13 +406,13 @@ The plist written to `~/Library/LaunchAgents/com.yarlis.applogger.plist`:
   <string>com.yarlis.applogger</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/you/applogger-0.1.0-macos-arm64/runtime/bin/java</string>
+    <string>/Users/you/applogger-0.1.1-macos-arm64/runtime/bin/java</string>
     <string>-XX:+UseSerialGC</string>
     <string>-Xms16m</string>
     <string>-Xmx256m</string>
     <string>-Dfile.encoding=UTF-8</string>
     <string>-jar</string>
-    <string>/Users/you/applogger-0.1.0-macos-arm64/lib/applogger.jar</string>
+    <string>/Users/you/applogger-0.1.1-macos-arm64/lib/applogger.jar</string>
     <string>run</string>
     <string>--config</string>
     <string>/Users/you/Library/Application Support/AppLogger/applogger.conf</string>

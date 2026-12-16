@@ -96,6 +96,8 @@ function windowsBlock(v) {
     // The raw registry value, as install.ps1 does: entries such as %USERPROFILE%\bin stay as they are.
     "    $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)",
     `    $k.SetValue('Path', [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames') + ';' + ${psQuote(v.bin)}, 'ExpandString')`,
+    // Clearing a name that is not set only tells running programs that the environment changed.
+    "    [Environment]::SetEnvironmentVariable('APPLOGGER_INSTALL_NOTIFY', $null, 'User')",
     user('APPLOGGER_CONFIG', psQuote(v.config)).replace('    ', '    # '),
     user('APPLOGGER_TOKEN', psQuote(v.token)).replace('    ', '    # '),
     user('APPLOGGER_JAVA_OPTS', psQuote(v.javaOpts)),

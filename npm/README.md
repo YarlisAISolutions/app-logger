@@ -66,7 +66,7 @@ The same names as the installers use.
 
 | Variable | Meaning |
 |---|---|
-| `APPLOGGER_VERSION` | Install this release (for example `0.1.0`) instead of the package's version. Replaces another installed version, older or newer. |
+| `APPLOGGER_VERSION` | Install this release (for example `0.1.1`) instead of the package's version. Replaces another installed version, older or newer. |
 | `APPLOGGER_INSTALL_DIR` | Install directory. It must be a directory of its own: empty, absent, or an earlier App Logger. |
 | `APPLOGGER_BASE_URL` | A release mirror: an `https` URL, or a local directory laid out like the releases page (`download/v<version>/SHA256SUMS` and the archive next to it). A `file://` URL also names a local directory. |
 
@@ -100,6 +100,7 @@ set -gx APPLOGGER_JAVA_OPTS '-Xmx512m'
 # Windows PowerShell: sets them for your user; open a new terminal afterwards
 $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 $k.SetValue('Path', [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames') + ';' + "$env:LOCALAPPDATA\Programs\AppLogger\bin", 'ExpandString')
+[Environment]::SetEnvironmentVariable('APPLOGGER_INSTALL_NOTIFY', $null, 'User')   # tells running programs about the change
 # [Environment]::SetEnvironmentVariable('APPLOGGER_TOKEN', 'paste-a-long-random-token', 'User')
 [Environment]::SetEnvironmentVariable('APPLOGGER_JAVA_OPTS', '-Xmx512m', 'User')
 ```
