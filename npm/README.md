@@ -33,9 +33,8 @@ Needs Node.js 18 or newer, and the `tar` program (part of macOS, of every common
 4. Lists the archive's entries and refuses the archive if a name is absolute or contains `..`. Then it unpacks into a temporary directory next to the install directory and refuses it if a symbolic link points outside.
 5. Runs the new copy once (`applogger version`). A build that does not run on this machine is never installed.
 6. Renames the unpacked directory into place. A failed install leaves nothing behind.
-7. Runs App Logger with your arguments.
-
-8. Prints the environment set-up for your OS and shell, ready to copy: see [Set up your environment](#set-up-your-environment).
+7. Prints the environment set-up for your OS and shell, ready to copy: see [Set up your environment](#set-up-your-environment).
+8. Runs App Logger with your arguments.
 
 **Later runs.** The install is reused and nothing is downloaded. The launcher prints nothing of its own.
 
@@ -77,42 +76,45 @@ Behind a proxy: recent Node.js versions use `HTTPS_PROXY` when `NODE_USE_ENV_PRO
 
 ## Set up your environment
 
-After the first install the launcher prints, on standard error, the lines for your OS and shell with the real install directory filled in and a freshly generated token: bash or zsh (`export`, for `~/.zshrc`, `~/.bashrc` or `~/.profile`, chosen from `$SHELL`), fish, or on Windows PowerShell (user scope, persistent) and Command Prompt (this window). It only prints them; nothing is changed until you paste them. An upgrade or a later run prints nothing.
+After the first install the launcher prints, on standard error, the lines for your OS and shell with the real install directory filled in and a freshly generated token: bash or zsh (`export`, for `~/.zshrc`, `~/.bashrc` or `~/.profile`, chosen from `$SHELL`), fish, or on Windows PowerShell (user scope, persistent) and Command Prompt (this window). It only prints them; nothing is changed until you paste them. An upgrade, a later run and a run with `CI` set do not print them.
+
+The `APPLOGGER_TOKEN` line is commented out on purpose. Once the variable is set, `applogger run` asks for the token on every request, also from this machine: the dashboard prompts for it and a plain `curl http://127.0.0.1:8765/...` gets a 401. Set it only when App Logger listens beyond this machine.
 
 The same lines with the default install directory:
 
 ```sh
 # macOS / Linux, bash or zsh: add to ~/.zshrc or ~/.bashrc
 export PATH="$HOME/.local/share/applogger/bin:$PATH"
-export APPLOGGER_TOKEN='paste-a-long-random-token'   # only when listening beyond this machine
+# export APPLOGGER_TOKEN='paste-a-long-random-token'  # only when listening beyond this machine
 export APPLOGGER_JAVA_OPTS='-Xmx512m'                 # optional: more heap
 ```
 
 ```fish
 # fish: add to ~/.config/fish/config.fish
 fish_add_path ~/.local/share/applogger/bin
-set -gx APPLOGGER_TOKEN 'paste-a-long-random-token'
+# set -gx APPLOGGER_TOKEN 'paste-a-long-random-token'
 set -gx APPLOGGER_JAVA_OPTS '-Xmx512m'
 ```
 
 ```powershell
 # Windows PowerShell: sets them for your user; open a new terminal afterwards
-[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + "$env:LOCALAPPDATA\Programs\AppLogger\bin", 'User')
-[Environment]::SetEnvironmentVariable('APPLOGGER_TOKEN', 'paste-a-long-random-token', 'User')
+$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+$k.SetValue('Path', [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames') + ';' + "$env:LOCALAPPDATA\Programs\AppLogger\bin", 'ExpandString')
+# [Environment]::SetEnvironmentVariable('APPLOGGER_TOKEN', 'paste-a-long-random-token', 'User')
 [Environment]::SetEnvironmentVariable('APPLOGGER_JAVA_OPTS', '-Xmx512m', 'User')
 ```
 
 ```bat
 :: Windows Command Prompt: this window only
 set "PATH=%LOCALAPPDATA%\Programs\AppLogger\bin;%PATH%"
-set "APPLOGGER_TOKEN=paste-a-long-random-token"
+rem set "APPLOGGER_TOKEN=paste-a-long-random-token"
 set "APPLOGGER_JAVA_OPTS=-Xmx512m"
 ```
 
 | Variable | Suggested value | What it does |
 |---|---|---|
-| `PATH` | `<install>/bin` prepended | Runs `applogger` without `npx`. |
-| `APPLOGGER_TOKEN` | a random string of 32 or more characters | The token `applogger run` uses when `--token` is not given. Needed only when it listens beyond this machine. Keep it secret. |
+| `PATH` | `<install>/bin` added | Runs `applogger` without `npx`. |
+| `APPLOGGER_TOKEN` | a random string of 32 or more characters | The token `applogger run` uses when `--token` is not given. Once set, every request needs it, from this machine too. Needed only when App Logger listens beyond this machine. Keep it secret. |
 | `APPLOGGER_JAVA_OPTS` | `-Xmx512m` | Extra options for the bundled Java, here a larger heap. |
 | `APPLOGGER_CONFIG` | your config file, for example `~/.config/applogger/applogger.conf` | Only to use a config file in a place App Logger does not look by itself. The file must exist: a missing one is an error. |
 

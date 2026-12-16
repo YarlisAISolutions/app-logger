@@ -10,14 +10,25 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
 
 - **npm package renamed to `@app-logger/app-logger`.** The unscoped name `app-logger`
   belongs to an unrelated package. Run App Logger with
-  `npx @app-logger/app-logger <arguments>`.
+  `npx @app-logger/app-logger <arguments>`. Version 0.1.0 is on npm under this name;
+  it was published from the rename, so it also prints the environment set-up below.
+  `@yarlisai/app-logger` 0.1.0 is the same launcher without it.
 
 ### Added
 
 - **Environment set-up from `npx`.** After the first install the launcher prints the
   `PATH`, `APPLOGGER_TOKEN` (freshly generated), `APPLOGGER_JAVA_OPTS` and
   `APPLOGGER_CONFIG` lines for the OS and shell (bash, zsh, fish, PowerShell,
-  Command Prompt), filled in and ready to paste. It changes nothing by itself.
+  Command Prompt), filled in and ready to paste. It changes nothing by itself, and
+  prints nothing when `CI` is set.
+
+### Fixed
+
+- **Token line of the `npx` environment set-up.** The launcher published as 0.1.0
+  prints `APPLOGGER_TOKEN` as an active line. Pasted as it is, it makes every
+  `applogger run` ask for the token, on the local machine too. The line is now
+  commented out and says so. On Windows the suggested `Path` line no longer expands
+  `%VAR%` entries already in the user `Path`.
 
 ## [0.1.0] - 2026-12-13
 

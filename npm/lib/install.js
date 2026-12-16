@@ -366,12 +366,17 @@ async function install(settings, upgrade, { platform, arch, env, homedir, log, p
     log(`App Logger ${installed} is installed in ${dir}`);
     if (upgrade) {
       log("if App Logger runs as a service, restart it to use the new version: 'applogger service restart'");
-    } else {
-      // Printed without the launcher's prefix, so the lines can be copied as they are.
-      const [heading, ...lines] = envHint({ dir, platform, env, homedir });
-      log(heading);
-      for (const line of lines) {
-        print(line);
+    } else if (!env.CI) {
+      // Not in CI logs: nobody pastes it there, and the token line looks like a leaked secret.
+      try {
+        // Printed without the launcher's prefix, so the lines can be copied as they are.
+        const [heading, ...lines] = envHint({ dir, platform, env, homedir });
+        log(heading);
+        for (const line of lines) {
+          print(line);
+        }
+      } catch {
+        // Only a hint: App Logger is installed, so run it.
       }
     }
     return installed;

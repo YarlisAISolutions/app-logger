@@ -55,7 +55,9 @@ or open a new terminal. Where Node.js 18 or newer is present and the npm package
 published, `npx @app-logger/app-logger <arguments>` installs the same release into the
 same directory and runs it. On its first install it prints, on standard error, the `PATH`
 and `APPLOGGER_*` lines for the user's shell; it changes nothing itself, so relay them
-to the user rather than editing their shell start-up file.
+to the user rather than editing their shell start-up file. Leave the `APPLOGGER_TOKEN`
+line commented out unless App Logger will listen beyond this machine: once it is set,
+every request needs the token, from this machine too.
 
 ## 2. One-off: read the last lines of a file
 
