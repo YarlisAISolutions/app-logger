@@ -64,7 +64,7 @@ src/test/java             tests + test kit
 src/dist                  launchers and example config for release archives
 skills/app-logger         agent skill (SKILL.md + references), bundled into the JAR
 install.sh, install.ps1   one-line installers (macOS/Linux, Windows)
-npm/                      npx launcher (@yarlisai/app-logger), no dependencies
+npm/                      npx launcher (@app-logger/app-logger), no dependencies
 .claude-plugin/           Claude Code plugin and marketplace manifests
 ci/                       smoke, installer and service end-to-end scripts
 brand/                    logo and brand guide

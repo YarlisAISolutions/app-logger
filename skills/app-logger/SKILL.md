@@ -52,8 +52,10 @@ The installer needs no admin rights, verifies the SHA-256 checksum, and installs
 `~/.local/share/applogger` (Windows: `%LOCALAPPDATA%\Programs\AppLogger`). If
 `applogger` is still not found afterwards, use the full path the installer printed
 or open a new terminal. Where Node.js 18 or newer is present and the npm package is
-published, `npx @yarlisai/app-logger <arguments>` installs the same release into the
-same directory and runs it.
+published, `npx @app-logger/app-logger <arguments>` installs the same release into the
+same directory and runs it. On its first install it prints, on standard error, the `PATH`
+and `APPLOGGER_*` lines for the user's shell; it changes nothing itself, so relay them
+to the user rather than editing their shell start-up file.
 
 ## 2. One-off: read the last lines of a file
 

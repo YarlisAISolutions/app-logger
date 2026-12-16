@@ -74,7 +74,7 @@ public class RepositoryFilesTest {
         Path root = root();
         String pkg = read(root.resolve("npm/package.json"));
         String version = read(root.resolve("VERSION")).trim();
-        Assert.eq("@yarlisai/app-logger", field(pkg, "name"), "npm package name");
+        Assert.eq("@app-logger/app-logger", field(pkg, "name"), "npm package name");
         Assert.eq(version, field(pkg, "version"), "npm/package.json version equals the VERSION file");
         Assert.eq("bin/applogger.js", field(pkg, "applogger"), "the applogger command");
         Assert.isTrue(Files.isRegularFile(root.resolve("npm/bin/applogger.js")), "npm/bin/applogger.js");

@@ -14,7 +14,7 @@ test('package.json carries the version in the repository VERSION file', () => {
 });
 
 test('the package has no dependencies, one command and no install scripts', () => {
-  assert.equal(pkg.name, '@yarlisai/app-logger');
+  assert.equal(pkg.name, '@app-logger/app-logger');
   assert.deepEqual(pkg.bin, { applogger: 'bin/applogger.js' });
   for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'bundledDependencies']) {
     assert.equal(pkg[field], undefined, field);

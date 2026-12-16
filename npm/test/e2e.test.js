@@ -62,6 +62,8 @@ test('first run installs the release, later runs reuse it', withSandbox((box) =>
   assert.match(first.stderr, /installing App Logger/);
   assert.match(first.stderr, /checksum verified \(SHA-256\)/);
   assert.ok(first.stderr.includes(box.dir), 'the install directory is named');
+  assert.match(first.stderr, /APPLOGGER_TOKEN/, 'a first install prints the environment set-up');
+  assert.ok(first.stderr.includes(path.join(box.dir, 'bin')), 'the PATH suggestion names the real bin directory');
   assert.ok(fs.existsSync(path.join(box.dir, 'bin', LAUNCHER)));
   assert.ok(fs.existsSync(path.join(box.dir, 'lib', 'applogger.jar')));
   assert.ok(fs.existsSync(path.join(box.dir, 'conf', 'applogger.conf.example')));
