@@ -140,11 +140,11 @@ works. Both handle install paths with spaces (and parentheses on Windows).
 After `dist`, test the distribution as a user would get it:
 
 ```sh
-ci/smoke.sh out/dist/applogger-0.1.0-linux-x64
+ci/smoke.sh out/dist/applogger-0.1.1-linux-x64
 ```
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ci\smoke.ps1 -DistDir out\dist\applogger-0.1.0-windows-x64
+powershell -NoProfile -ExecutionPolicy Bypass -File ci\smoke.ps1 -DistDir out\dist\applogger-0.1.1-windows-x64
 ```
 
 They copy the distribution to a path with a space, run it with no `JAVA_HOME`
@@ -162,11 +162,11 @@ The installer end-to-end scripts test `install.sh` and `install.ps1` against the
 archive you just built:
 
 ```sh
-ci/e2e-install.sh out/dist/applogger-0.1.0-linux-x64
+ci/e2e-install.sh out/dist/applogger-0.1.1-linux-x64
 ```
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ci\e2e-install.ps1 -DistDir out\dist\applogger-0.1.0-windows-x64
+powershell -NoProfile -ExecutionPolicy Bypass -File ci\e2e-install.ps1 -DistDir out\dist\applogger-0.1.1-windows-x64
 ```
 
 They build a copy of the release layout in a temporary directory

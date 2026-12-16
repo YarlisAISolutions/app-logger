@@ -54,10 +54,17 @@ function withSandbox(body) {
   };
 }
 
+test('in CI a first install prints no environment set-up', withSandbox((box) => {
+  addRelease(box.base, packageVersion);
+  const result = box.launch(['tail', 'app'], { CI: 'true' });
+  assert.deepEqual(parsed(result), { version: packageVersion, args: ['tail', 'app'] });
+  assert.doesNotMatch(result.stderr, /APPLOGGER_TOKEN/);
+}));
+
 test('first run installs the release, later runs reuse it', withSandbox((box) => {
   addRelease(box.base, packageVersion);
 
-  const first = box.launch(ARGS);
+  const first = box.launch(ARGS, { CI: '' });
   assert.deepEqual(parsed(first), { version: packageVersion, args: ARGS });
   assert.match(first.stderr, /installing App Logger/);
   assert.match(first.stderr, /checksum verified \(SHA-256\)/);

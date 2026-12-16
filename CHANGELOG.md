@@ -6,18 +6,34 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
 
 ## [Unreleased]
 
-### Changed
+## [0.1.1] - 2026-12-16
 
-- **npm package renamed to `@app-logger/app-logger`.** The unscoped name `app-logger`
-  belongs to an unrelated package. Run App Logger with
-  `npx @app-logger/app-logger <arguments>`.
+The `npx` launcher under its new name, with a fix. App Logger's own code is unchanged; the
+agent skill in the JAR names the new package.
 
 ### Added
 
 - **Environment set-up from `npx`.** After the first install the launcher prints the
   `PATH`, `APPLOGGER_TOKEN` (freshly generated), `APPLOGGER_JAVA_OPTS` and
   `APPLOGGER_CONFIG` lines for the OS and shell (bash, zsh, fish, PowerShell,
-  Command Prompt), filled in and ready to paste. It changes nothing by itself.
+  Command Prompt), filled in and ready to paste. It changes nothing by itself, and
+  prints nothing when `CI` is set.
+
+### Changed
+
+- **npm package renamed to `@app-logger/app-logger`.** The unscoped name `app-logger`
+  belongs to an unrelated package. Run App Logger with
+  `npx @app-logger/app-logger <arguments>`. Version 0.1.0 is on npm under this name;
+  it was published from the rename, so it also prints the environment set-up above.
+  `@yarlisai/app-logger` 0.1.0 is the same launcher without it.
+
+### Fixed
+
+- **Token line of the `npx` environment set-up.** The launcher published as 0.1.0
+  prints `APPLOGGER_TOKEN` as an active line. Pasted as it is, it makes every
+  `applogger run` ask for the token, on the local machine too. The line is now
+  commented out and says so. On Windows the suggested `Path` line no longer expands
+  `%VAR%` entries already in the user `Path`.
 
 ## [0.1.0] - 2026-12-13
 
@@ -150,5 +166,6 @@ First public release.
   error for service commands too.
 - Releases are published only from tags whose commit is on `main`.
 
-[Unreleased]: https://github.com/YarlisAISolutions/app-logger/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/YarlisAISolutions/app-logger/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/YarlisAISolutions/app-logger/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/YarlisAISolutions/app-logger/releases/tag/v0.1.0

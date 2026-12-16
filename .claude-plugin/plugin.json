@@ -1,6 +1,6 @@
 {
   "name": "app-logger",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Teaches Claude Code to install, configure, run and query App Logger, which tails log files and serves them over HTTP.",
   "author": {
     "name": "Sireesh Yarlagadda (Yarlis AI Solutions)",

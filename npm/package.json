@@ -1,6 +1,6 @@
 {
   "name": "@app-logger/app-logger",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run App Logger with npx: installs the release archive (it bundles its own Java runtime) to a stable per-user directory, verifies its SHA-256 and runs it.",
   "keywords": [
     "logs",
