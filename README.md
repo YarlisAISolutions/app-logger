@@ -317,11 +317,13 @@ applogger run --file /path/to/app.log --lines 100 --interval 30s
 On a machine that has Node.js 18 or newer, `npx` can install and run App Logger in one step:
 
 ```sh
-npx @yarlisai/app-logger setup
-npx @yarlisai/app-logger run --file /path/to/app.log
+npx @app-logger/app-logger setup
+npx @app-logger/app-logger run --file /path/to/app.log
 ```
 
 The npm package holds a small launcher and no Java. On first use it downloads the release archive from (a), checks its SHA-256 against the release's `SHA256SUMS`, and unpacks it into the same directory the one-line installer uses (`~/.local/share/applogger`; Windows: `%LOCALAPPDATA%\Programs\AppLogger`). Later runs reuse it. Everything after the package name goes to `applogger` unchanged. It does not link the command or change your `PATH`, and App Logger itself never needs Node.js. Details, environment variables and how to uninstall: [npm/README.md](npm/README.md).
+
+After the first install it prints the `PATH` and environment variable lines for your OS and shell (bash, zsh, fish, PowerShell, Command Prompt), filled in and ready to paste; see [npm/README.md](npm/README.md#set-up-your-environment).
 
 The package is published to npm by hand after a release, so a new version can reach npm later than the releases page. Until it is there, the same launcher runs from a checkout of this repository: `node npm/bin/applogger.js <arguments>`.
 
@@ -1056,7 +1058,7 @@ src/test/java             tests and the in-repo test kit
 src/dist                  launchers and example config for release archives
 skills/app-logger         agent skill (SKILL.md + references), bundled into the JAR
 install.sh, install.ps1   one-line installers for macOS/Linux and Windows
-npm/                      npx launcher (@yarlisai/app-logger), plain Node.js, no dependencies
+npm/                      npx launcher (@app-logger/app-logger), plain Node.js, no dependencies
 .claude-plugin/           Claude Code plugin and marketplace manifests
 ci/                       smoke, installer and service end-to-end scripts
 brand/                    logo, screenshots, brand guide

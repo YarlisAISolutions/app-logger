@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { envHint } = require('./envhint');
 const { LauncherError, RELEASES_URL, INSTALL_DOCS_URL } = require('./errors');
 const { isVersion, findAsset, verifyFile, compareVersions } = require('./checksums');
 const { detectTarget } = require('./platform');
@@ -239,7 +240,7 @@ function describeSourceError(error, settings, what) {
  * Downloads, verifies and unpacks the release into settings.dir. `upgrade` says that the
  * directory holds another version, which is replaced; its conf/applogger.conf is kept.
  */
-async function install(settings, upgrade, { platform, arch, env, log }) {
+async function install(settings, upgrade, { platform, arch, env, homedir, log, print = (text) => process.stderr.write(`${text}\n`) }) {
   const target = detectTarget({ platform, arch, env });
   const { version, dir, base } = settings;
   const parent = path.dirname(dir);
@@ -365,6 +366,13 @@ async function install(settings, upgrade, { platform, arch, env, log }) {
     log(`App Logger ${installed} is installed in ${dir}`);
     if (upgrade) {
       log("if App Logger runs as a service, restart it to use the new version: 'applogger service restart'");
+    } else {
+      // Printed without the launcher's prefix, so the lines can be copied as they are.
+      const [heading, ...lines] = envHint({ dir, platform, env, homedir });
+      log(heading);
+      for (const line of lines) {
+        print(line);
+      }
     }
     return installed;
   } finally {

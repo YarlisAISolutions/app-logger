@@ -1,4 +1,4 @@
-# @yarlisai/app-logger
+# @app-logger/app-logger
 
 Run [App Logger](https://github.com/YarlisAISolutions/app-logger) with `npx`.
 
@@ -9,14 +9,14 @@ You do not need Node.js to use App Logger. The release archive, the plain JAR an
 ## Usage
 
 ```sh
-npx @yarlisai/app-logger <any applogger arguments>
+npx @app-logger/app-logger <any applogger arguments>
 ```
 
 ```sh
-npx @yarlisai/app-logger version
-npx @yarlisai/app-logger setup
-npx @yarlisai/app-logger run --file /var/log/app.log
-npx @yarlisai/app-logger service install --config /full/path/applogger.conf
+npx @app-logger/app-logger version
+npx @app-logger/app-logger setup
+npx @app-logger/app-logger run --file /var/log/app.log
+npx @app-logger/app-logger service install --config /full/path/applogger.conf
 ```
 
 Every argument goes to App Logger unchanged. The launcher has no options of its own; it is configured with the environment variables below. Standard input, output and the exit code are App Logger's.
@@ -34,6 +34,8 @@ Needs Node.js 18 or newer, and the `tar` program (part of macOS, of every common
 5. Runs the new copy once (`applogger version`). A build that does not run on this machine is never installed.
 6. Renames the unpacked directory into place. A failed install leaves nothing behind.
 7. Runs App Logger with your arguments.
+
+8. Prints the environment set-up for your OS and shell, ready to copy: see [Set up your environment](#set-up-your-environment).
 
 **Later runs.** The install is reused and nothing is downloaded. The launcher prints nothing of its own.
 
@@ -54,7 +56,7 @@ It is not installed into the npx cache. `applogger service install` writes absol
 
 Differences from the installers:
 
-- The launcher does not create the `~/.local/bin/applogger` link and does not change your `PATH` or your shell start-up file. To get the `applogger` command without `npx`, run the installer once; it upgrades the same directory.
+- The launcher does not create the `~/.local/bin/applogger` link and does not change your `PATH` or your shell start-up file. After the first install it prints the lines to do that yourself ([Set up your environment](#set-up-your-environment)); or run the installer once, which does it for you and upgrades the same directory.
 - Plain `http://` release mirrors are refused.
 - It installs this package's version, not the latest release.
 - It adds one small file to the install directory, `.applogger-npx.json`. It records the installed version so that later runs do not have to start Java to ask.
@@ -72,6 +74,49 @@ The same names as the installers use.
 `APPLOGGER_BIN_DIR` and `APPLOGGER_NO_PATH_UPDATE` have no effect: the launcher makes no command link and never changes the `PATH`.
 
 Behind a proxy: recent Node.js versions use `HTTPS_PROXY` when `NODE_USE_ENV_PROXY=1` is set (see the Node.js documentation for your version). Otherwise, download the release files yourself and point `APPLOGGER_BASE_URL` at the directory.
+
+## Set up your environment
+
+After the first install the launcher prints, on standard error, the lines for your OS and shell with the real install directory filled in and a freshly generated token: bash or zsh (`export`, for `~/.zshrc`, `~/.bashrc` or `~/.profile`, chosen from `$SHELL`), fish, or on Windows PowerShell (user scope, persistent) and Command Prompt (this window). It only prints them; nothing is changed until you paste them. An upgrade or a later run prints nothing.
+
+The same lines with the default install directory:
+
+```sh
+# macOS / Linux, bash or zsh: add to ~/.zshrc or ~/.bashrc
+export PATH="$HOME/.local/share/applogger/bin:$PATH"
+export APPLOGGER_TOKEN='paste-a-long-random-token'   # only when listening beyond this machine
+export APPLOGGER_JAVA_OPTS='-Xmx512m'                 # optional: more heap
+```
+
+```fish
+# fish: add to ~/.config/fish/config.fish
+fish_add_path ~/.local/share/applogger/bin
+set -gx APPLOGGER_TOKEN 'paste-a-long-random-token'
+set -gx APPLOGGER_JAVA_OPTS '-Xmx512m'
+```
+
+```powershell
+# Windows PowerShell: sets them for your user; open a new terminal afterwards
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + "$env:LOCALAPPDATA\Programs\AppLogger\bin", 'User')
+[Environment]::SetEnvironmentVariable('APPLOGGER_TOKEN', 'paste-a-long-random-token', 'User')
+[Environment]::SetEnvironmentVariable('APPLOGGER_JAVA_OPTS', '-Xmx512m', 'User')
+```
+
+```bat
+:: Windows Command Prompt: this window only
+set "PATH=%LOCALAPPDATA%\Programs\AppLogger\bin;%PATH%"
+set "APPLOGGER_TOKEN=paste-a-long-random-token"
+set "APPLOGGER_JAVA_OPTS=-Xmx512m"
+```
+
+| Variable | Suggested value | What it does |
+|---|---|---|
+| `PATH` | `<install>/bin` prepended | Runs `applogger` without `npx`. |
+| `APPLOGGER_TOKEN` | a random string of 32 or more characters | The token `applogger run` uses when `--token` is not given. Needed only when it listens beyond this machine. Keep it secret. |
+| `APPLOGGER_JAVA_OPTS` | `-Xmx512m` | Extra options for the bundled Java, here a larger heap. |
+| `APPLOGGER_CONFIG` | your config file, for example `~/.config/applogger/applogger.conf` | Only to use a config file in a place App Logger does not look by itself. The file must exist: a missing one is an error. |
+
+Generate a token with `node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"`, or let `applogger setup` make one.
 
 ## Errors
 
@@ -107,7 +152,7 @@ The launcher uses the system `tar` to unpack. On Windows it calls `%SystemRoot%\
 
 ## Uninstall
 
-1. If you installed a service: `npx @yarlisai/app-logger service uninstall`.
+1. If you installed a service: `npx @app-logger/app-logger service uninstall`.
 2. Delete the install directory (`~/.local/share/applogger`, or `%LOCALAPPDATA%\Programs\AppLogger` on Windows).
 3. Optional: `npm cache clean --force` clears the npx cache, which holds this launcher.
 
@@ -124,7 +169,7 @@ The tests use Node's built-in test runner and no network. They build a small sta
 
 ## For the maintainer: publishing
 
-Publishing to npm is a manual step. No workflow in this repository publishes the package. Until it is published, `npx @yarlisai/app-logger` fails with npm's "404 Not Found"; the launcher can still be run from a checkout with `node npm/bin/applogger.js <arguments>`.
+Publishing to npm is a manual step. No workflow in this repository publishes the package. The unscoped name `app-logger` belongs to an unrelated package, so this one lives in the `@app-logger` npm organisation. Without a published version, `npx @app-logger/app-logger` fails with npm's "404 Not Found"; the launcher can still be run from a checkout with `node npm/bin/applogger.js <arguments>`.
 
 The package version must equal the repository's `VERSION` file. A test checks it, and `npm pack` and `npm publish` refuse to run when they differ.
 
@@ -140,7 +185,7 @@ The package version must equal the repository's `VERSION` file. A test checks it
    npm pack --dry-run
    ```
    The list must hold `bin/`, `lib/`, `package.json`, `README.md`, `LICENSE` and `NOTICE`, and nothing else. `LICENSE` and `NOTICE` are copied from the repository root when the package is packed.
-4. Publish, signed in to npm as a member of the `@yarlisai` organisation with publish rights:
+4. Publish, signed in to npm as a member of the `@app-logger` organisation with publish rights:
    ```sh
    npm publish
    ```

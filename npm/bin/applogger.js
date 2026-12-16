@@ -5,7 +5,7 @@
  */
 'use strict';
 
-// npx @yarlisai/app-logger <any applogger arguments>
+// npx @app-logger/app-logger <any applogger arguments>
 //
 // Installs the App Logger release archive once (see ../README.md) and runs it.
 // Every argument goes to App Logger unchanged; the launcher has no options of its own.

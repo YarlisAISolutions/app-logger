@@ -6,6 +6,19 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- **npm package renamed to `@app-logger/app-logger`.** The unscoped name `app-logger`
+  belongs to an unrelated package. Run App Logger with
+  `npx @app-logger/app-logger <arguments>`.
+
+### Added
+
+- **Environment set-up from `npx`.** After the first install the launcher prints the
+  `PATH`, `APPLOGGER_TOKEN` (freshly generated), `APPLOGGER_JAVA_OPTS` and
+  `APPLOGGER_CONFIG` lines for the OS and shell (bash, zsh, fish, PowerShell,
+  Command Prompt), filled in and ready to paste. It changes nothing by itself.
+
 ## [0.1.0] - 2026-12-13
 
 First public release.

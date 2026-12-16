@@ -22,4 +22,4 @@ if (version !== packageVersion) {
 for (const name of ['LICENSE', 'NOTICE']) {
   fs.copyFileSync(path.join(root, name), path.join(packageDir, name));
 }
-console.error(`@yarlisai/app-logger ${version}: LICENSE and NOTICE copied.`);
+console.error(`@app-logger/app-logger ${version}: LICENSE and NOTICE copied.`);
