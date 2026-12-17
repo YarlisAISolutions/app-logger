@@ -569,6 +569,7 @@
   function renderSources() {
     const list = $.sources;
     const focusedName = document.activeElement && document.activeElement.getAttribute('data-name');
+    const focusedPin = document.activeElement && document.activeElement.getAttribute('data-pin');
     clear(list);
     $.sideSearch.hidden = S.sources.length < SEARCH_FROM && !S.srcQ;
     renderStatusFilter();
@@ -577,7 +578,6 @@
     $.sourceCount.textContent = !S.sources.length ? '' : filtered ? shown.length + ' of ' + S.sources.length : String(S.sources.length);
     $.sideEmpty.hidden = !S.sources.length || shown.length > 0;
     if (!S.sources.length) list.appendChild(el('li', 'none', 'None configured'));
-    const focusedPin = document.activeElement && document.activeElement.getAttribute('data-pin');
     const pinned = shown.filter((s) => S.pins.includes(s.name));
     const rest = shown.filter((s) => !S.pins.includes(s.name));
     // Pinned sources first, each group in the order of the config file.

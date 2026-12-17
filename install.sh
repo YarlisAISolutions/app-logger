@@ -18,6 +18,7 @@
 #   --base-url URL    APPLOGGER_BASE_URL      release mirror: an https URL or a local directory
 #   --archive FILE                            install this already-downloaded archive (offline)
 #   --no-path-update  APPLOGGER_NO_PATH_UPDATE  do not add the link's directory to your PATH
+#   --no-bin-link                               do not create or replace the command link
 #   --setup                                   start the guided setup when the install is done
 #   --quiet                                   print errors only
 #   --help
@@ -89,6 +90,7 @@ Usage: install.sh [options]
   --base-url URL    release mirror: an https URL or a local directory
   --archive FILE    install this already-downloaded archive (offline)
   --no-path-update  do not add the link's directory to your PATH (shell start-up file)
+  --no-bin-link     do not create or replace the 'applogger' command link
   --setup           start the guided setup when the install is done
   --quiet           print errors only
   --help            show this help
@@ -301,6 +303,7 @@ main() {
     archive=""
     setup=0
     path_update=1
+    make_link=1
     case ${APPLOGGER_NO_PATH_UPDATE:-} in
         "" | 0 | false | no | off) ;;
         *) path_update=0 ;;
@@ -325,6 +328,7 @@ main() {
             --archive=*) archive=${1#*=}; shift ;;
             --setup) setup=1; shift ;;
             --no-path-update) path_update=0; shift ;;
+            --no-bin-link) make_link=0; shift ;;
             --quiet) quiet=1; shift ;;
             --help | -h) usage; exit 0 ;;
             *) die "unknown option '$1' (try --help)" ;;
@@ -489,16 +493,20 @@ $(cat "$tmp/version-error.txt")"
 
     # ---- the command link: settle it before anything is replaced
     link="$bin_dir/applogger"
-    linked=1
-    mkdir -p "$bin_dir" || die "could not create $bin_dir"
-    if [ -h "$link" ]; then
-        # Replace only a link to an App Logger launcher (an earlier install); a link to
-        # anything else is somebody else's.
-        case $(readlink "$link" 2>/dev/null || true) in
-            */bin/applogger) ;;
-            *) linked=0 ;;
-        esac
-    elif [ -e "$link" ]; then
+    if [ "$make_link" -eq 1 ]; then
+        linked=1
+        mkdir -p "$bin_dir" || die "could not create $bin_dir"
+        if [ -h "$link" ]; then
+            # Replace only a link to an App Logger launcher (an earlier install); a link to
+            # anything else is somebody else's.
+            case $(readlink "$link" 2>/dev/null || true) in
+                */bin/applogger) ;;
+                *) linked=0 ;;
+            esac
+        elif [ -e "$link" ]; then
+            linked=0
+        fi
+    else
         linked=0
     fi
 
@@ -531,7 +539,7 @@ $(cat "$tmp/version-error.txt")"
             warn "could not create the command link $link"
             linked=0
         fi
-    else
+    elif [ "$make_link" -eq 1 ]; then
         warn "$link exists and is not a link made by this installer; left as it is"
     fi
 
@@ -553,7 +561,11 @@ $(cat "$tmp/version-error.txt")"
         say "App Logger $installed is installed."
     fi
     say ""
-    say "  Command  $link"
+    if [ "$linked" -eq 1 ]; then
+        say "  Command  $link"
+    else
+        say "  Command  $dir/bin/applogger"
+    fi
     say "  Files    $dir"
     if [ "$linked" -eq 1 ] && [ "$on_path" -eq 0 ]; then
         case ${SHELL:-} in

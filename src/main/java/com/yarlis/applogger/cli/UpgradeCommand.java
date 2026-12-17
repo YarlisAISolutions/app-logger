@@ -133,7 +133,9 @@ final class UpgradeCommand {
         if (args.flag("check")) {
             out.println("App Logger " + target + " is available (installed: " + installed + ").");
             if (kind == Kind.ARCHIVE_UNIX) {
-                out.println("To install it, run: applogger upgrade" + (wanted != null ? " --version " + target : ""));
+                out.println("To install it, run: applogger upgrade"
+                        + (wanted != null ? " --version " + target : "")
+                        + (!defaultBase ? " --base-url " + shQuote(base) : ""));
             } else {
                 manualSteps(out, machine, kind, target, base, defaultBase);
             }
@@ -165,6 +167,8 @@ final class UpgradeCommand {
         if (linkDir != null) {
             arguments.add("--bin-dir");
             arguments.add(linkDir.toString());
+        } else {
+            arguments.add("--no-bin-link");
         }
         if (!defaultBase) {
             arguments.add("--base-url");
@@ -190,7 +194,7 @@ final class UpgradeCommand {
     /**
      * The directory of the {@code applogger} command link that points at this install, so
      * the installer refreshes that link instead of creating a second one. {@code null}
-     * when there is none (the installer then uses its default, {@code ~/.local/bin}).
+     * when there is none (the installer is then told not to touch any command link).
      */
     static Path commandLinkDir(Machine machine) {
         Path launcher = machine.appHome.resolve("bin").resolve("applogger");
@@ -200,11 +204,19 @@ final class UpgradeCommand {
             for (String entry : path.split(java.io.File.pathSeparator)) {
                 if (!entry.isBlank()) {
                     try {
-                        candidates.add(Path.of(entry));
+                        candidates.add(Path.of(entry).toAbsolutePath().normalize());
                     } catch (RuntimeException ignored) {
                         // not a usable path entry
                     }
                 }
+            }
+        }
+        String binDirEnv = machine.env("APPLOGGER_BIN_DIR");
+        if (binDirEnv != null && !binDirEnv.isBlank()) {
+            try {
+                candidates.add(Path.of(binDirEnv).toAbsolutePath().normalize());
+            } catch (RuntimeException ignored) {
+                // not a usable path entry
             }
         }
         candidates.add(machine.userHome.resolve(".local").resolve("bin"));
@@ -242,6 +254,7 @@ final class UpgradeCommand {
             // The arguments above decide these; a stale variable must not.
             builder.environment().remove("APPLOGGER_VERSION");
             builder.environment().remove("APPLOGGER_INSTALL_DIR");
+            builder.environment().remove("APPLOGGER_BIN_DIR");
             Process process = builder.start();
             process.getOutputStream().close();
             try (BufferedReader reader = new BufferedReader(
@@ -401,7 +414,12 @@ final class UpgradeCommand {
     /** Reads {@code <base>/<path>}: {@code base} is an https URL, a {@code file://} URL or a directory. */
     static String fetch(String base, String path, String version) throws IOException {
         if (base.regionMatches(true, 0, "https://", 0, 8)) {
-            HttpURLConnection connection = (HttpURLConnection) URI.create(base + "/" + path).toURL().openConnection();
+            HttpURLConnection connection;
+            try {
+                connection = (HttpURLConnection) URI.create(base + "/" + path).toURL().openConnection();
+            } catch (IllegalArgumentException e) {
+                throw new IOException("invalid URL: " + e.getMessage(), e);
+            }
             connection.setConnectTimeout(10_000);
             connection.setReadTimeout(20_000);
             connection.setRequestProperty("User-Agent", "applogger/" + version);
@@ -418,13 +436,33 @@ final class UpgradeCommand {
                 connection.disconnect();
             }
         }
-        Path directory = Path.of(base.startsWith("file://") ? base.substring("file://".length()) : base);
+        Path directory = resolveLocalBase(base);
         Path file = directory.resolve(path);
         if (!Files.isRegularFile(file)) {
             throw new IOException(file + " not found");
         }
         try (InputStream in = Files.newInputStream(file)) {
             return readCapped(in);
+        }
+    }
+
+    private static Path resolveLocalBase(String base) throws IOException {
+        try {
+            if (base.regionMatches(true, 0, "file://", 0, 7)) {
+                URI uri = URI.create(base);
+                if ("localhost".equalsIgnoreCase(uri.getAuthority())
+                        && uri.getRawQuery() == null && uri.getRawFragment() == null) {
+                    String rawPath = uri.getRawPath();
+                    if (rawPath == null || rawPath.isEmpty()) {
+                        throw new IOException("invalid file URL: " + base);
+                    }
+                    uri = URI.create("file://" + rawPath);
+                }
+                return Path.of(uri);
+            }
+            return Path.of(base);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("invalid mirror path: " + e.getMessage(), e);
         }
     }
 

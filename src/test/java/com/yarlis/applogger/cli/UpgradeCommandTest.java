@@ -140,6 +140,14 @@ public class UpgradeCommandTest {
         Assert.contains(r.out(), "App Logger 0.3.0 is available (installed: 0.1.1).");
         Assert.contains(r.out(), "applogger upgrade");
         Assert.eq(null, machine.installerArgs);
+
+        Run mirror = run(machine, "--check", "--base-url", "https://mirror.example/releases/");
+        Assert.eq(0, mirror.code(), mirror.err());
+        Assert.contains(mirror.out(), "applogger upgrade --base-url https://mirror.example/releases");
+
+        Run pinned = run(machine, "--check", "--version", "0.2.0", "--base-url", "/tmp/my mirror");
+        Assert.eq(0, pinned.code(), pinned.err());
+        Assert.contains(pinned.out(), "applogger upgrade --version 0.2.0 --base-url '/tmp/my mirror'");
     }
 
     @Test
@@ -148,8 +156,8 @@ public class UpgradeCommandTest {
         Temp.file(machine.appHome, "conf/applogger.conf", "[server]\n");
         Run r = run(machine);
         Assert.eq(0, r.code(), r.err());
-        Assert.eq(List.of("--dir", machine.appHome.toString(), "--version", "0.3.0", "--no-path-update", "--quiet"),
-                machine.installerArgs);
+        Assert.eq(List.of("--dir", machine.appHome.toString(), "--version", "0.3.0", "--no-path-update", "--quiet",
+                "--no-bin-link"), machine.installerArgs);
         Assert.contains(r.out(), "Upgrading App Logger 0.1.1 to 0.3.0 in " + machine.appHome);
         Assert.contains(r.out(), "installer ran");
         Assert.contains(r.out(), "App Logger 0.3.0 is installed. Your conf/applogger.conf was kept.");
@@ -164,7 +172,7 @@ public class UpgradeCommandTest {
         Assert.eq(0, r.code(), r.err());
         Assert.eq(null, machine.fetchedFrom);   // a named version needs no lookup
         Assert.eq(List.of("--dir", machine.appHome.toString(), "--version", "0.2.0", "--no-path-update", "--quiet",
-                "--base-url", "https://mirror.example/releases"), machine.installerArgs);
+                "--no-bin-link", "--base-url", "https://mirror.example/releases"), machine.installerArgs);
 
         Fake same = unixArchive("0.3.0");
         Run s = run(same, "--version=0.3.0");
@@ -188,6 +196,11 @@ public class UpgradeCommandTest {
         int i = machine.installerArgs.indexOf("--bin-dir");
         Assert.isTrue(i >= 0, machine.installerArgs.toString());
         Assert.eq(bin.toString(), machine.installerArgs.get(i + 1));
+        Assert.isTrue(!machine.installerArgs.contains("--no-bin-link"), machine.installerArgs.toString());
+
+        Path rel = Path.of("").toAbsolutePath().relativize(bin);
+        machine.env.put("PATH", rel.toString());
+        Assert.eq(bin.normalize(), UpgradeCommand.commandLinkDir(machine));
     }
 
     @Test
@@ -263,11 +276,19 @@ public class UpgradeCommandTest {
 
     @Test
     public void readsSumsFromALocalMirror() throws Exception {
-        Path mirror = Temp.dir();
+        Path mirror = Temp.dir().resolve("my mirror");
         Temp.file(mirror, "latest/download/SHA256SUMS", SUMS);
+        String fileUri = mirror.toUri().toString();
+        if (fileUri.endsWith("/")) {
+            fileUri = fileUri.substring(0, fileUri.length() - 1);
+        }
         Assert.eq(SUMS, UpgradeCommand.fetch(mirror.toString(), "latest/download/SHA256SUMS", "0.1.1"));
-        Assert.eq(SUMS, UpgradeCommand.fetch("file://" + mirror, "latest/download/SHA256SUMS", "0.1.1"));
+        Assert.eq(SUMS, UpgradeCommand.fetch(fileUri, "latest/download/SHA256SUMS", "0.1.1"));
+        String localhostUri = fileUri.replaceFirst("^file://", "file://localhost");
+        Assert.eq(SUMS, UpgradeCommand.fetch(localhostUri, "latest/download/SHA256SUMS", "0.1.1"));
         Assert.throwsType(IOException.class, () -> UpgradeCommand.fetch(mirror.toString(), "nope", "0.1.1"));
+        Assert.throwsType(IOException.class, () -> UpgradeCommand.fetch("file://bad host/mirror", "latest/download/SHA256SUMS", "0.1.1"));
+        Assert.throwsType(IOException.class, () -> UpgradeCommand.fetch("file://localhost", "latest/download/SHA256SUMS", "0.1.1"));
     }
 
     @Test
@@ -277,7 +298,7 @@ public class UpgradeCommandTest {
             String bundled = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             Assert.isTrue(bundled.startsWith("#!/bin/sh"), "a POSIX sh script");
             for (String option : new String[] {"--dir", "--version", "--bin-dir", "--base-url", "--no-path-update",
-                    "--quiet"}) {
+                    "--no-bin-link", "--quiet"}) {
                 Assert.contains(bundled, option);
             }
         }
