@@ -35,6 +35,7 @@ App Logger is one JAR with no third-party libraries. Release archives bundle a s
 - [HTTP API](#http-api)
 - [Dashboard](#dashboard)
 - [Run it as a background service](#run-it-as-a-background-service)
+- [Upgrading](#upgrading)
 - [Use it with AI coding agents](#use-it-with-ai-coding-agents)
 - [CLI reference](#cli-reference)
 - [Security model](#security-model)
@@ -113,7 +114,7 @@ What the installer does, and does not do:
   | Linux | The same, in `~/.bashrc` (bash), `~/.zshrc` (zsh) or `~/.profile`; for fish, `~/.config/fish/conf.d/applogger.fish`. Many distributions already have `~/.local/bin` on the `PATH`, and then nothing is changed. | In every new terminal, or at once when it was already on the `PATH`. |
 
   On macOS and Linux a script cannot change the terminal it was started from, so for that one window the installer prints the line to run (`export PATH="$HOME/.local/bin:$PATH"`), and every command it suggests uses the full path, so it works immediately either way. The line is added once, never twice. Use `--no-path-update` (Windows: `-NoPathUpdate`) to leave your `PATH` alone; it is also left alone under `sudo`, where the home directory can be someone else's.
-- Running it again upgrades in place and keeps a `conf/applogger.conf` in the install directory. On Windows it refuses to replace an App Logger that is running and tells you to stop it first.
+- Running it again upgrades in place and keeps a `conf/applogger.conf` in the install directory. On Windows it refuses to replace an App Logger that is running and tells you to stop it first. Once installed, [`applogger upgrade`](#upgrading) does the same for you.
 
 Options go after `sh -s --`, or in environment variables:
 
@@ -740,7 +741,12 @@ Open `http://127.0.0.1:8765/`. The dashboard is plain HTML, CSS and JavaScript s
 
 | Area | What it does |
 |---|---|
-| **Sources** (left) | Every source with label, name, status (`ok`, `missing`, `error`, `pending`), file and line counts, and when it was last scanned. Below: server version, uptime, Java, OS, PID and config file. |
+| **Sources** (left) | Every source with label, name, status (`ok`, `missing`, `error`, `pending`), file and line counts, and when it was last scanned. Hover a status to see what it means. |
+| **Find a source…** | From six sources on, a search box filters the list by label, name or path. `Esc` clears it, `↓` moves into the list. |
+| **Status pills** | When sources differ in status: **All**, **OK**, **Missing**, **Error**, **Pending**, each with its count. Click one to list only those sources, for example everything that is missing. |
+| **Pin** | The pin on a source keeps it at the top under **Pinned**. Pins are remembered in this browser. |
+| **This server** | Below the sources: server version, uptime, Java, OS, PID and config file. Click the heading to fold it away. |
+| **Sidebar button** (top left) | Hides or shows the sources list, to give the log the whole width. Remembered in this browser. |
 | **Header** (right) | Source title, status, configured path, "Scanned … ago · next scan in … · every … · took …". |
 | **Filter lines…** | Case-insensitive substring filter (the API's `q`), applied 300 ms after you stop typing. Matches are highlighted. `Esc` clears it. |
 | **Lines** | 50, 100, 200, 500 or All. Values above the source's configured `lines` are disabled. |
@@ -756,7 +762,7 @@ Open `http://127.0.0.1:8765/`. The dashboard is plain HTML, CSS and JavaScript s
 
 Log levels are coloured (ERROR/SEVERE/FATAL/CRITICAL, WARN/WARNING, INFO, DEBUG/TRACE/FINE*), and stack-trace continuation lines inherit the level of the line above. The URL hash (`#tomcat`) selects a source, so you can bookmark one.
 
-Keyboard: `/` focuses the filter, `Esc` clears it, `←`/`→`/`Home`/`End` move between file tabs.
+Keyboard: `/` focuses the filter, `Esc` clears it, `←`/`→`/`Home`/`End` move between file tabs, and `↑`/`↓`/`Home`/`End` move between sources (`Enter` opens one).
 
 If the server becomes unreachable, a banner shows the time of the last good data and the dashboard retries automatically.
 
@@ -886,6 +892,32 @@ If `/run/systemd/system` does not exist or `systemctl` is not on the `PATH`, `in
 
 The full matrix, generated definitions for every OS, multiple instances, upgrades and service troubleshooting are in [docs/SERVICES.md](docs/SERVICES.md).
 
+## Upgrading
+
+```sh
+applogger upgrade --check     # is there a newer release? changes nothing
+applogger upgrade             # install the newest release in place of this one
+applogger restart             # only if App Logger runs as a service
+```
+
+`applogger update` is the same command. App Logger never looks for updates by itself: nothing contacts the release server until you run this.
+
+| How you installed | What `applogger upgrade` does |
+|---|---|
+| One-line installer, `npx` or an unpacked archive, on **macOS or Linux** | Upgrades in place. It runs the installer that ships inside App Logger: downloads the archive for your machine, verifies its SHA-256, checks that the new version runs, then swaps it in. A `conf/applogger.conf` in the install directory and the `applogger` command link are kept. For a root-owned install use `sudo applogger upgrade`. |
+| The same, on **Windows** | Prints three steps, because a running program cannot replace its own files on Windows: `applogger stop` (if it runs as a service), the PowerShell installer line filled in with your install directory and the new version, `applogger start`. |
+| **Plain JAR** | Prints the download address of the new JAR to put in place of the old one. The Java runtime is yours to keep patched. |
+| **`npx`** | `npx @app-logger/app-logger@latest version` also brings the install up to date. |
+| **Docker** | Pull or build the new image and recreate the container. |
+
+- `--version X.Y.Z` installs that release instead of the newest, an older one too.
+- `--base-url URL` (or `APPLOGGER_BASE_URL`) uses a release mirror: an `https` URL or a local directory laid out like the releases page.
+- A service that is running keeps using the old version until `applogger restart` (system scope: `sudo applogger restart --scope system`).
+- Behind a proxy, give Java the proxy: `APPLOGGER_JAVA_OPTS="-Dhttps.proxyHost=proxy.example -Dhttps.proxyPort=3128" applogger upgrade`. If the lookup fails, the command prints the one-line installer to use instead.
+- Exit codes: `0` up to date, upgraded or `--check`; `1` failed, or steps left for you to do; `2` usage error.
+
+Upgrade regularly: the archives bundle a Java runtime that is frozen at release time, so JDK security fixes arrive with new App Logger releases.
+
 ## Use it with AI coding agents
 
 App Logger ships an **agent skill**: a folder with a `SKILL.md` in the open [Agent Skills](https://agentskills.io) format. It teaches a coding agent how to install, configure, run and query App Logger, so you can say "tail the Tomcat log and show me the errors from the last scan" and the agent knows the commands, the config syntax and the HTTP API. The skill is in [`skills/app-logger`](skills/app-logger) and is also bundled inside the JAR.
@@ -948,6 +980,8 @@ applogger [command] [options]
 | `tail` | `[--config FILE] <source> [--lines N]` or `--file PATH [--lines N]` | Prints the last lines once and exits. |
 | `service` | `install\|uninstall\|start\|stop\|restart\|status\|print\|help` with `[--scope user\|system] [--name NAME] [--config FILE] [--start always\|on-demand\|scheduled] [--window HH:MM-HH:MM] [--days LIST] [--mode auto\|native\|task] [--run-as USER[:GROUP]] [--force] [--dry-run]` | Background service management. See [above](#run-it-as-a-background-service). `applogger service help` (or `applogger help service`) prints every option. |
 | `skill` | `list`, `install`, `uninstall` or `show` with `[--agent NAME[,NAME…]] [--scope user\|project] [--dir DIR] [--force] [--dry-run]` | Installs the agent skill for AI coding agents. See [above](#use-it-with-ai-coding-agents). |
+| `start`, `stop`, `restart` | `[--scope user\|system] [--name NAME]` | Short for `service start`, `service stop` and `service restart`. |
+| `upgrade` (also `update`) | `[--check] [--version X.Y.Z] [--base-url URL]` | Installs the newest release in place of this one, or prints the steps where it cannot. `--check` only reports. See [Upgrading](#upgrading). |
 | `version` | | Prints App Logger, Java and OS versions. Also `--version` or `-V`. |
 | `help` | `[command]` | General or per-command help. Also `--help`/`-h` after any command. |
 
@@ -963,7 +997,7 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | Runtime failure (port in use, file missing for `tail`, `init` target exists, service command failed, setup cancelled) |
+| `1` | Runtime failure (port in use, file missing for `tail`, `init` target exists, service command failed, setup cancelled, `upgrade` failed or left steps for you) |
 | `2` | Usage or configuration error |
 | `3` | `service status`: installed but not running |
 | `4` | `service status`: not installed |

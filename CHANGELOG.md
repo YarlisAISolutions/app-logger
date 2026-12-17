@@ -12,9 +12,23 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
   `applogger service start|stop|restart`, with the same `--scope` and `--name`
   options, output and exit codes.
 
+- **`applogger upgrade` (also `update`).** Looks up the newest release and installs
+  it in place of the running one. On macOS and Linux an install from a release
+  archive is replaced by the installer bundled in the JAR (download, SHA-256 check,
+  trial run, swap; `conf/applogger.conf` and the command link are kept). On Windows
+  and for a plain JAR it prints the exact steps. `--check` only reports, `--version`
+  picks a release, `--base-url` or `APPLOGGER_BASE_URL` a mirror. App Logger still
+  never checks for updates by itself.
+- **Dashboard sidebar.** A search box for sources (from six sources on), status
+  pills with counts that filter the list (All, OK, Missing, Error, Pending), pins
+  that keep chosen sources at the top, arrow-key navigation between sources, a
+  button that hides the sidebar, and a foldable "This server" panel. Pins and the
+  folded states are remembered in the browser.
+
 ### Changed
 
-- **Dashboard.** The GitHub link is no longer shown in the top bar.
+- **Dashboard.** The GitHub link is no longer shown in the top bar. A source whose
+  label equals its name shows it once, and each status explains itself on hover.
 
 ## [0.1.1] - 2026-12-16
 

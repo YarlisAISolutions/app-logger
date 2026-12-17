@@ -59,6 +59,14 @@ to the user rather than editing their shell start-up file. Leave the `APPLOGGER_
 line commented out unless App Logger will listen beyond this machine: once it is set,
 every request needs the token, from this machine too.
 
+To upgrade an existing install (ask first; it downloads and replaces the program):
+
+```sh
+applogger upgrade --check   # reports whether a newer release exists, changes nothing
+applogger upgrade           # macOS, Linux: upgrades in place; Windows, plain JAR: prints the steps (exit 1)
+applogger restart           # afterwards, when it runs as a service
+```
+
 ## 2. One-off: read the last lines of a file
 
 ```sh
