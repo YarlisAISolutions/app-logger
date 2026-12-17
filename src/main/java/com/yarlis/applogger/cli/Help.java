@@ -35,6 +35,9 @@ final class Help {
                                                   (short for 'service start|stop|restart')
               skill    <list|install|uninstall|show> ...
                                                   Teach AI coding agents to use App Logger
+              upgrade  [--check] [--version X.Y.Z]
+                                                  Install the newest release in place of this one
+                                                  (also: update)
               version                             Print version, Java, OS
               help     [command]
 
@@ -165,6 +168,35 @@ final class Help {
                           --force          write into an existing app-logger folder that is not
                                            the App Logger skill
                           --dry-run        show what would be done, change nothing
+                        """;
+            case "upgrade":
+            case "update":
+                return """
+                        Usage: applogger upgrade [--check] [--version X.Y.Z] [--base-url URL]
+                               applogger update  (the same)
+
+                        Looks up the newest App Logger release and installs it in place of
+                        this one. App Logger never checks for updates by itself: only this
+                        command contacts the release server.
+
+                          --check          only say whether a newer release exists; change nothing
+                          --version X.Y.Z  install this release instead of the newest
+                                           (an older one too)
+                          --base-url URL   a release mirror: an https URL or a local directory
+                                           (default: $APPLOGGER_BASE_URL, else GitHub releases)
+
+                        An install from a release archive on Linux or macOS (the one-line
+                        installer, npx or an unpacked archive) is replaced by the installer
+                        bundled in App Logger: it downloads the archive for this machine,
+                        verifies its SHA-256, checks that it runs, then swaps it in. A
+                        conf/applogger.conf in the install directory is kept. A running
+                        service keeps using the old version until 'applogger restart'.
+
+                        On Windows, and for a plain JAR, a running program cannot replace
+                        itself: the command prints the exact steps instead and exits with 1.
+
+                        Exit codes: 0 up to date, upgraded, or --check; 1 failed or steps to
+                        do by hand; 2 usage error.
                         """;
             case "version":
                 return """

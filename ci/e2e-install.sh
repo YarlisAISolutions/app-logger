@@ -564,4 +564,41 @@ env -i HOME="$WORK/home" PATH=/usr/bin:/bin "$A_BIN/applogger" skill install --d
 grep -q '^name: app-logger$' "$WORK/skills/app-logger/SKILL.md" || fail "the agent skill was not written"
 log "ok: applogger skill install"
 
+# ---------------------------------------------------------------- 11. 'applogger upgrade' replaces the install it runs from
+# A mirror that offers the same archive as a newer release.
+UP="$WORK/upgrade mirror"
+UP_NAME="applogger-9.9.9${NAME#applogger-"$VERSION"}"
+mkdir -p "$UP/download/v9.9.9" "$UP/latest/download"
+cp "$ARCHIVE" "$UP/download/v9.9.9/$UP_NAME.tar.gz"
+echo "$SUM  $UP_NAME.tar.gz" >"$UP/download/v9.9.9/SHA256SUMS"
+cp "$UP/download/v9.9.9/SHA256SUMS" "$UP/latest/download/SHA256SUMS"
+touch "$A/lib/left-over-from-before-the-upgrade"
+# Earlier steps may have left a link in the default place; the upgrade must not touch it.
+DEFAULT_LINK_BEFORE=$(readlink "$WORK/home/.local/bin/applogger" 2>/dev/null || echo none)
+
+STEP=$((STEP + 1))
+env -i HOME="$WORK/home" PATH=/usr/bin:/bin "$A_BIN/applogger" upgrade --check --base-url "$REL" \
+    >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: upgrade --check failed"
+expect_output "App Logger $VERSION is up to date."
+
+STEP=$((STEP + 1))
+env -i HOME="$WORK/home" PATH=/usr/bin:/bin "$A_BIN/applogger" upgrade --check --base-url "$UP" \
+    >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: upgrade --check failed"
+expect_output "App Logger 9.9.9 is available (installed: $VERSION)."
+[ -e "$A/lib/left-over-from-before-the-upgrade" ] || fail "upgrade --check changed the install"
+
+STEP=$((STEP + 1))
+env -i HOME="$WORK/home" PATH="$A_BIN:/usr/bin:/bin" "$A_BIN/applogger" upgrade --base-url "$UP" \
+    >"$WORK/last-output.txt" 2>&1 || fail "step $STEP: applogger upgrade failed"
+expect_output "Upgrading App Logger $VERSION to 9.9.9"
+expect_output "App Logger 9.9.9 is installed. Your conf/applogger.conf was kept."
+expect_output "applogger restart"
+installed "$A" "$A_BIN"
+grep -q 'kept.log' "$A/conf/applogger.conf" || fail "the configuration in conf/ was lost by applogger upgrade"
+[ ! -e "$A/lib/left-over-from-before-the-upgrade" ] || fail "applogger upgrade did not replace the files"
+DEFAULT_LINK_AFTER=$(readlink "$WORK/home/.local/bin/applogger" 2>/dev/null || echo none)
+[ "$DEFAULT_LINK_BEFORE" = "$DEFAULT_LINK_AFTER" ] \
+    || fail "applogger upgrade changed the default command link instead of the one on the PATH"
+log "ok: applogger upgrade checks, then replaces its own install and keeps the config and the link"
+
 log "PASSED"

@@ -716,7 +716,19 @@ instance needs a different `[server] port`.
 
 ## Upgrading
 
-The service definition points at the folder you installed from. To upgrade:
+The service definition points at the folder you installed from. With a fixed folder
+(the one-line installer's, `/opt/applogger`, `C:\Program Files\App Logger`) the
+shortest way is:
+
+```sh
+applogger upgrade      # macOS, Linux: replaces the install in place (sudo for a root-owned one)
+applogger restart      # add --scope system for a system service
+```
+
+On Windows `applogger upgrade` prints the steps instead (stop, the PowerShell installer
+line, start), because a running program cannot replace its own files there.
+
+By hand, or when the new version goes into a new folder:
 
 1. Unpack the new version (as root / from an elevated prompt for a system service).
 2. Run `service install` again, with the same `--scope`, `--name`, `--config` and

@@ -270,6 +270,14 @@ public final class Build {
         System.out.println("copied " + copied + " resources");
         int skillFiles = bundleSkill(classes.resolve(PACKAGE_DIR).resolve("skill"));
         System.out.println("bundled " + skillFiles + " agent skill files from skills/" + SKILL_NAME);
+        // 'applogger upgrade' runs this copy of the installer (Linux, macOS).
+        Path installer = root.resolve("install.sh");
+        if (!Files.isRegularFile(installer)) {
+            throw new BuildException("installer missing: install.sh");
+        }
+        Path bundledInstaller = classes.resolve(PACKAGE_DIR).resolve("install").resolve("install.sh");
+        Files.createDirectories(bundledInstaller.getParent());
+        Files.copy(installer, bundledInstaller, StandardCopyOption.REPLACE_EXISTING);
 
         writeVersionProperties(classes.resolve(PACKAGE_DIR).resolve("version.properties"));
 

@@ -31,6 +31,13 @@
 
   document.addEventListener('DOMContentLoaded', init);
 
+  function loadPins() {
+    try {
+      const v = JSON.parse(lsGet('pins') || '[]');
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 200) : [];
+    } catch (e) { return []; }
+  }
+
   // ------------------------------------------------------------------ state
   const S = {
     token: ssGet('token') || '',
@@ -44,6 +51,9 @@
     wrap: lsGet('wrap') != null ? lsGet('wrap') === '1' : (window.innerWidth || 1024) < 560,
     follow: true,
     q: '',
+    srcQ: '',             // sidebar: text filter on label, name and path
+    srcStatus: '',        // sidebar: '' (all) or one status
+    pins: loadPins(),     // sidebar: names of the sources kept at the top
     needAuth: false,
     down: false,
     lastOk: 0,            // ms timestamp of last successful API response
@@ -164,7 +174,8 @@
   // ------------------------------------------------------------------ init
   function init() {
     const ids = ['version', 'conn', 'connText', 'forgetToken', 'themeToggle', 'banner', 'bannerText', 'retry',
-      'sources', 'sourceCount', 'server', 'auth', 'authForm', 'tokenInput', 'authError', 'noSources', 'source',
+      'sources', 'sourceCount', 'server', 'sideToggle', 'sideSearch', 'srcFilter', 'statusFilter', 'sideEmpty',
+      'sideReset', 'serverBox', 'auth', 'authForm', 'tokenInput', 'authError', 'noSources', 'source',
       'srcTitle', 'srcStatus', 'srcPath', 'srcMeta', 'q', 'lines', 'refresh', 'scanNow', 'wrap', 'follow', 'copy',
       'download', 'files', 'fileTabs', 'fileMeta', 'truncated', 'viewer', 'state', 'jump', 'jumpText', 'loading',
       'footVersion', 'toast'];
@@ -177,6 +188,8 @@
     $.viewer.classList.toggle('wrap', S.wrap);
     setPressed($.follow, true);
     updateThemeButton();
+    setSidebar(lsGet('side') !== '0');
+    if (lsGet('server') === '0') $.serverBox.open = false;
     $.forgetToken.hidden = !S.token;
     const hash = hashName();
     if (hash) S.selected = hash;
@@ -195,6 +208,40 @@
       root.setAttribute('data-theme', next);
       lsSet('theme', next);
       updateThemeButton();
+    });
+    $.sideToggle.addEventListener('click', () => {
+      const show = document.body.classList.contains('side-collapsed');
+      setSidebar(show);
+      lsSet('side', show ? '1' : '0');
+    });
+    $.serverBox.addEventListener('toggle', () => { lsSet('server', $.serverBox.open ? '1' : '0'); });
+    $.srcFilter.addEventListener('input', () => {
+      S.srcQ = $.srcFilter.value.slice(0, 100);
+      renderSources();
+    });
+    $.srcFilter.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && $.srcFilter.value) { ev.preventDefault(); $.srcFilter.value = ''; S.srcQ = ''; renderSources(); }
+      if (ev.key === 'ArrowDown') { const b = $.sources.querySelector('.src-item'); if (b) { ev.preventDefault(); b.focus(); } }
+    });
+    $.sideReset.addEventListener('click', () => {
+      S.srcQ = ''; S.srcStatus = ''; $.srcFilter.value = '';
+      renderSources();
+      const b = $.sources.querySelector('.src-item[aria-current="true"]') || $.sources.querySelector('.src-item');
+      if (b) b.focus();
+    });
+    // Up / Down / Home / End move between sources; Enter or Space opens the focused one.
+    $.sources.addEventListener('keydown', (ev) => {
+      const items = Array.prototype.slice.call($.sources.querySelectorAll('.src-item'));
+      const i = items.indexOf(document.activeElement);
+      if (i < 0) return;
+      let j = -1;
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') j = Math.min(items.length - 1, i + 1);
+      else if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') j = Math.max(0, i - 1);
+      else if (ev.key === 'Home') j = 0;
+      else if (ev.key === 'End') j = items.length - 1;
+      if (j < 0) return;
+      ev.preventDefault();
+      items[j].focus();
     });
     $.forgetToken.addEventListener('click', () => {
       S.token = ''; ssDel('token'); $.forgetToken.hidden = true;
@@ -277,6 +324,13 @@
 
   function isTyping(t) { return t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable); }
   function setPressed(b, on) { b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  function setSidebar(show) {
+    document.body.classList.toggle('side-collapsed', !show);
+    $.sideToggle.setAttribute('aria-expanded', show ? 'true' : 'false');
+    const text = show ? 'Hide the sources list' : 'Show the sources list';
+    $.sideToggle.setAttribute('aria-label', text);
+    $.sideToggle.title = text;
+  }
   function updateThemeButton() {
     const dark = root.getAttribute('data-theme') === 'dark';
     $.themeToggle.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
@@ -317,7 +371,7 @@
       dd.title = String(v);
       $.server.appendChild(dd);
     });
-    $.server.hidden = !$.server.firstChild;
+    $.serverBox.hidden = !$.server.firstChild;
   }
 
   // ------------------------------------------------------------------ polling
@@ -472,21 +526,77 @@
   }
 
   // ------------------------------------------------------------------ sidebar
+  const STATUSES = ['ok', 'missing', 'error', 'pending'];
+  const STATUS_TEXT = { ok: 'OK', missing: 'Missing', error: 'Error', pending: 'Pending' };
+  const STATUS_HELP = {
+    ok: 'OK: the last scan read this source',
+    missing: 'Missing: no file matches this source\u2019s path yet',
+    error: 'Error: the last scan failed',
+    pending: 'Pending: not scanned yet',
+  };
+  const SEARCH_FROM = 6;   // show "Find a source" from this many sources
+  function statusOf(s) { return STATUSES.includes(s.status) ? s.status : 'pending'; }
+  function matchesSource(s) {
+    if (S.srcStatus && statusOf(s) !== S.srcStatus) return false;
+    const q = S.srcQ.trim().toLowerCase();
+    if (!q) return true;
+    return [s.label, s.name, s.path].some((v) => v != null && String(v).toLowerCase().indexOf(q) >= 0);
+  }
+  function renderStatusFilter() {
+    const box = $.statusFilter;
+    const counts = {};
+    S.sources.forEach((s) => { const st = statusOf(s); counts[st] = (counts[st] || 0) + 1; });
+    const present = STATUSES.filter((st) => counts[st]);
+    if (S.srcStatus && !counts[S.srcStatus]) S.srcStatus = '';
+    const focused = box.contains(document.activeElement) ? document.activeElement.getAttribute('data-status') : null;
+    clear(box);
+    // One status only: nothing to choose between.
+    box.hidden = present.length < 2;
+    if (box.hidden) return;
+    [''].concat(present).forEach((st) => {
+      const b = el('button', 'pill' + (st ? ' ' + st : ''));
+      b.type = 'button';
+      b.setAttribute('data-status', st);
+      setPressed(b, S.srcStatus === st);
+      b.appendChild(el('span', 'pill-text', st ? STATUS_TEXT[st] : 'All'));
+      b.appendChild(el('span', 'pill-n', st ? counts[st] : S.sources.length));
+      b.title = st ? 'Show only: ' + STATUS_HELP[st] : 'Show every source';
+      b.addEventListener('click', () => { S.srcStatus = st; renderSources(); });
+      box.appendChild(b);
+      if (focused === st) b.focus();
+    });
+  }
   function renderSources() {
     const list = $.sources;
     const focusedName = document.activeElement && document.activeElement.getAttribute('data-name');
     clear(list);
-    $.sourceCount.textContent = S.sources.length ? String(S.sources.length) : '';
+    $.sideSearch.hidden = S.sources.length < SEARCH_FROM && !S.srcQ;
+    renderStatusFilter();
+    const shown = S.sources.filter(matchesSource);
+    const filtered = shown.length !== S.sources.length;
+    $.sourceCount.textContent = !S.sources.length ? '' : filtered ? shown.length + ' of ' + S.sources.length : String(S.sources.length);
+    $.sideEmpty.hidden = !S.sources.length || shown.length > 0;
     if (!S.sources.length) list.appendChild(el('li', 'none', 'None configured'));
-    S.sources.forEach((s) => {
-      const li = el('li');
+    const focusedPin = document.activeElement && document.activeElement.getAttribute('data-pin');
+    const pinned = shown.filter((s) => S.pins.includes(s.name));
+    const rest = shown.filter((s) => !S.pins.includes(s.name));
+    // Pinned sources first, each group in the order of the config file.
+    const groups = pinned.length ? [['Pinned', pinned], ['Other sources', rest]] : [['', rest]];
+    groups.forEach(([title, items]) => {
+      if (title && items.length) list.appendChild(el('li', 'group label', title));
+      items.forEach(add);
+    });
+    function add(s) {
+      const isPinned = S.pins.includes(s.name);
+      const li = el('li', 'src');
       const b = el('button', 'src-item');
       b.type = 'button';
       b.setAttribute('data-name', s.name);
       if (s.name === S.selected) b.setAttribute('aria-current', 'true');
       b.appendChild(el('span', 'src-label', s.label || s.name));
       b.appendChild(statusEl(s.status));
-      b.appendChild(el('span', 'src-name', s.name));
+      // The name is what the API and the config use; skip it when the label already says it.
+      if (s.label && s.label !== s.name) b.appendChild(el('span', 'src-name', s.name));
       const stats = el('span', 'src-stats');
       if (s.status === 'ok') {
         stats.appendChild(document.createTextNode(plural(s.fileCount || 0, 'file') + ' · ' + plural(s.lineCount || 0, 'line') + ' · '));
@@ -502,13 +612,42 @@
       b.title = s.path || '';
       b.addEventListener('click', () => select(s.name));
       li.appendChild(b);
+      const pin = el('button', 'pin');
+      pin.type = 'button';
+      pin.setAttribute('data-pin', s.name);
+      setPressed(pin, isPinned);
+      const pinText = (isPinned ? 'Unpin ' : 'Pin ') + (s.label || s.name) + (isPinned ? '' : ' to the top');
+      pin.setAttribute('aria-label', pinText);
+      pin.title = isPinned ? 'Unpin' : 'Pin to the top';
+      pin.appendChild(pinIcon());
+      pin.addEventListener('click', () => togglePin(s.name));
+      li.appendChild(pin);
       list.appendChild(li);
-      if (focusedName === s.name) b.focus();
-    });
+      if (focusedPin === s.name) pin.focus();
+      else if (focusedName === s.name) b.focus();
+    }
+  }
+  function pinIcon() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', 'M9 4h6l-1 6 3.5 3.5h-11L10 10 9 4zM12 13.5V20');
+    svg.appendChild(p);
+    return svg;
+  }
+  function togglePin(name) {
+    const known = S.sources.map((s) => s.name);
+    // Forget pins of sources that are no longer configured.
+    S.pins = S.pins.filter((n) => n !== name && known.includes(n)).concat(S.pins.includes(name) ? [] : [name]);
+    lsSet('pins', JSON.stringify(S.pins));
+    renderSources();
   }
   function statusEl(status) {
-    const st = ['ok', 'missing', 'error', 'pending'].includes(status) ? status : 'pending';
+    const st = STATUSES.includes(status) ? status : 'pending';
     const n = el('span', 'status ' + st, st);
+    n.title = STATUS_HELP[st];
     return n;
   }
 

@@ -149,6 +149,9 @@ public final class Main {
             }
             case "skill":
                 return SkillCommand.run(rest, out, err);
+            case "upgrade":
+            case "update":
+                return UpgradeCommand.run(rest, out, err);
             case "version":
                 if (!rest.isEmpty()) {
                     throw new UsageException("'version' takes no arguments");

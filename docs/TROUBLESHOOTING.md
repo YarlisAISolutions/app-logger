@@ -74,6 +74,7 @@ status` prints the location for your installation.
 | `configuration error` with `file:line:` messages (exit 2) | Invalid config. | Fix each listed line. See [CONFIGURATION.md](CONFIGURATION.md#error-messages). |
 | `variable 'X' is not set (set it, or write ${X:-default})` | `${X}` without a value in this process's environment. | Export it, or add a fallback. |
 | `no configuration file found. Looked for: …` | No file in the lookup order. | Pass `--config FILE`, or create one with `applogger setup` / `applogger init`. |
+| `applogger: could not find the latest release at …` | `applogger upgrade` could not read the release list: no network, a proxy Java does not know about, or a mirror without `latest/download/SHA256SUMS`. A runtime built by `dist` on a JDK older than 22 cannot open HTTPS connections at all (`handshake_failure`); the release archives are built on Java 25 and can. | Give Java the proxy (`APPLOGGER_JAVA_OPTS="-Dhttps.proxyHost=… -Dhttps.proxyPort=…"`), or run the one-line installer the message prints: it upgrades the same install. |
 | `applogger: no Java runtime found.` | Plain launcher without bundled runtime, `JAVA_HOME` or `java` on the `PATH`. | Use a release archive (it bundles Java) or install Java 17+. |
 | Running `applogger` with no arguments prints help and exits 2 | No config was found and stdin is not a terminal (script, CI). | Pass `--config`, or run `applogger setup` in a terminal. |
 | `--lines only applies together with --file…` | Ad-hoc options used with a config file. | Put the value in the config instead. |

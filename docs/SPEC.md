@@ -414,6 +414,8 @@ applogger [command] [options]
   start | stop | restart  [--scope user|system] [--name NAME]
                                       Short for service start|stop|restart
   skill    <list|install|uninstall|show> …   Install the agent skill (see §12)
+  upgrade  [--check] [--version X.Y.Z] [--base-url URL]
+                                      Install the newest release in place (also: update)
   version                             Print version, Java, OS
   help     [command]
 ```
@@ -452,6 +454,33 @@ applogger [command] [options]
   and `restart`. They control an installed service and never start App Logger in the
   foreground (`run` does that). `help start|stop|restart` and `--help` on them print
   their own short help.
+- `upgrade` (alias `update`), `cli.UpgradeCommand`. App Logger never looks for
+  updates by itself; only this command contacts the release server.
+  - The release base is `--base-url`, else `APPLOGGER_BASE_URL`, else
+    `https://github.com/YarlisAISolutions/app-logger/releases`: an `https` URL, a
+    `file://` URL or a local directory. Plain `http` is a usage error.
+  - Without `--version`, the target is the newest version named in
+    `<base>/latest/download/SHA256SUMS` (`applogger-<version>.jar` and
+    `applogger-<version>-<os>-<arch>.tar.gz|zip` lines; at most 256 KiB is read, with
+    10 s connect and 20 s read timeouts). Target not newer than the running version:
+    print `App Logger <v> is up to date` and return `0`. `--version X.Y.Z` (a leading
+    `v` is accepted) names any release, older ones included, and needs no lookup.
+  - `--check` prints `App Logger <new> is available (installed: <old>).` and how to
+    install it, changes nothing, returns `0`.
+  - Running from a release archive (`Platform.appHome()`) on Linux or macOS: it runs
+    the **bundled installer** with `sh` (`install.sh --dir <appHome> --version <target>
+    --no-path-update --quiet`, plus `--bin-dir <dir>` when an `applogger` symbolic link
+    to this install's launcher is found on `PATH`, in `~/.local/bin` or in
+    `/usr/local/bin`, and `--base-url` when one was given). The installer downloads,
+    verifies the SHA-256, checks that the new version runs, and swaps the directory;
+    `conf/applogger.conf` is kept. Installer exit `0` → return `0` and remind that a
+    running service needs `applogger restart`; otherwise return `1`. Without write
+    access to the install directory it returns `1` before downloading.
+  - Windows archive, plain JAR, compiled classes: a running program cannot replace
+    itself there, so it prints the exact steps (stop the service, the `install.ps1`
+    line with `-InstallDir` and `-Version`, start; or the JAR's download URL) and
+    returns `1`.
+  - A failed lookup returns `1` and prints the one-line installer for this install.
 - `setup` asks: log file path(s) (+ name, lines, interval for each), HTTP port,
   bind scope (this machine only / all interfaces → generates and prints a random
   32-char token), where to save the config, then **run mode**: (1) run now in the
@@ -673,6 +702,9 @@ applogger-<version>-<os>-<arch>/
   `com/yarlis/applogger/skill/app-logger/` and writes
   `com/yarlis/applogger/skill/index.txt` (one `/`-separated relative path per line,
   sorted). A missing `skills/app-logger/SKILL.md` fails the build.
+- The build copies `install.sh` into the JAR as
+  `com/yarlis/applogger/install/install.sh`; `applogger upgrade` runs that copy, so an
+  upgrade executes no script from the network. A missing `install.sh` fails the build.
 
 ## 11. Brand
 
