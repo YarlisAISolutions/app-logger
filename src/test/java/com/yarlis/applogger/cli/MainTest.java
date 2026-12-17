@@ -79,6 +79,14 @@ public class MainTest {
             Assert.eq(0, specific.code(), cmd);
             Assert.contains(specific.out(), "Usage: applogger " + cmd);
         }
+        for (String cmd : new String[] {"start", "stop", "restart"}) {
+            Assert.contains(general.out(), "start | stop | restart");
+            Run specific = run("help", cmd);
+            Assert.eq(0, specific.code(), cmd);
+            Assert.contains(specific.out(), "Usage: applogger start");
+            Assert.contains(specific.out(), "applogger " + cmd + " ");
+            Assert.eq(specific.out(), run(cmd, "--help").out());
+        }
         Assert.eq(general.out(), run("--help").out());
         Assert.eq(general.out(), run("-h").out());
         Run runHelp = run("run", "--help");
@@ -111,6 +119,28 @@ public class MainTest {
             Run r = run(args);
             Assert.eq(2, r.code(), String.join(" ", args) + " -> " + r.err());
             Assert.isTrue(r.err().startsWith("applogger: "), r.err());
+        }
+    }
+
+    @Test
+    public void startStopRestartAreServiceShortcuts() {
+        for (String cmd : new String[] {"start", "stop", "restart"}) {
+            // Usage errors are found before the OS is touched, and match the long form.
+            for (String[] tail : new String[][] {{"--bogus"}, {"extra"}, {"--scope", "everyone"}, {"--dry-run"}}) {
+                String[] shortForm = new String[tail.length + 1];
+                String[] longForm = new String[tail.length + 2];
+                shortForm[0] = cmd;
+                longForm[0] = "service";
+                longForm[1] = cmd;
+                System.arraycopy(tail, 0, shortForm, 1, tail.length);
+                System.arraycopy(tail, 0, longForm, 2, tail.length);
+                Run s = run(shortForm);
+                Run l = run(longForm);
+                Assert.eq(2, s.code(), String.join(" ", shortForm) + " -> " + s.err());
+                Assert.eq(l.err(), s.err());
+                Assert.eq(l.out(), s.out());
+                Assert.contains(s.err(), "See 'applogger service help'.");
+            }
         }
     }
 

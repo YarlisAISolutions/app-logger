@@ -9,6 +9,7 @@ applogger service install   [--scope user|system] [--name NAME] [--config FILE]
 applogger service uninstall [--scope user|system] [--name NAME]
 applogger service start | stop | restart | status   [--scope …] [--name NAME]
 applogger service print     [--scope …] [--name NAME] [--config FILE]
+applogger start | stop | restart   [--scope …] [--name NAME]    # short for service start | stop | restart
 ```
 
 | Option | Meaning |

@@ -110,6 +110,7 @@ All keys, limits and the config lookup order: [references/configuration.md](refe
 ```sh
 applogger service install --config /full/path/applogger.conf   # this user, starts at login
 applogger service status                                       # 0 running, 3 stopped, 4 not installed
+applogger stop                                                 # also: start, restart (short for service stop|start|restart)
 applogger service uninstall
 ```
 

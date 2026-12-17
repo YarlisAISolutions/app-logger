@@ -817,7 +817,7 @@ applogger service install --config ~/.config/applogger/applogger.conf          #
 sudo applogger service install --scope system --config /etc/applogger/applogger.conf
 sudo applogger service install --scope system --run-as applogger --config /etc/applogger/applogger.conf
 applogger service status                       # add --scope system for the system service
-applogger service stop | start | restart
+applogger stop | start | restart               # short for: applogger service stop | start | restart
 applogger service uninstall                    # keeps your config and logs
 ```
 

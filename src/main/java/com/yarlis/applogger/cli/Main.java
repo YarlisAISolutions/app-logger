@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -137,6 +138,15 @@ public final class Main {
                 return SetupWizard.run(rest, in, out, err);
             case "service":
                 return ServiceCli.run(List.copyOf(rest), out, err);
+            case "start":
+            case "stop":
+            case "restart": {
+                // Shortcuts for "service start|stop|restart" with the same options.
+                List<String> serviceArgs = new ArrayList<>(rest.size() + 1);
+                serviceArgs.add(command);
+                serviceArgs.addAll(rest);
+                return ServiceCli.run(List.copyOf(serviceArgs), out, err);
+            }
             case "skill":
                 return SkillCommand.run(rest, out, err);
             case "version":
