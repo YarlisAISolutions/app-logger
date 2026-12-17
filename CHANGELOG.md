@@ -6,6 +6,16 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **`applogger start`, `stop` and `restart`.** Top-level shortcuts for
+  `applogger service start|stop|restart`, with the same `--scope` and `--name`
+  options, output and exit codes.
+
+### Changed
+
+- **Dashboard.** The GitHub link is no longer shown in the top bar.
+
 ## [0.1.1] - 2026-12-16
 
 The `npx` launcher under its new name, with a fix. App Logger's own code is unchanged; the

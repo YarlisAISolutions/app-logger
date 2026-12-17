@@ -149,6 +149,7 @@ applogger service start|stop|restart|status [--scope user|system] [--name NAME]
 applogger service print     [--scope user|system] [--name NAME] [--config FILE]
                             [--start …] [--window …] [--days …] [--mode auto|native|task] [--run-as USER[:GROUP]]
 applogger service help      (also: applogger help service)
+applogger start|stop|restart [--scope user|system] [--name NAME]    # short for service start|stop|restart
 ```
 
 | Command | Does |

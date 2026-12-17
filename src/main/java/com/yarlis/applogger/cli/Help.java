@@ -30,6 +30,9 @@ final class Help {
               tail     [--config FILE] <source> | --file PATH [--lines N]
                                                   Print the last lines once and exit
               service  <install|uninstall|start|stop|restart|status|print> ...
+              start | stop | restart  [--scope user|system] [--name NAME]
+                                                  Control the installed background service
+                                                  (short for 'service start|stop|restart')
               skill    <list|install|uninstall|show> ...
                                                   Teach AI coding agents to use App Logger
               version                             Print version, Java, OS
@@ -111,6 +114,26 @@ final class Help {
 
                         Installs and controls App Logger as an always-on background service
                         (systemd, launchd, Windows Task Scheduler or a native Windows service).
+                        """;
+            case "start":
+            case "stop":
+            case "restart":
+                return """
+                        Usage: applogger start   [--scope user|system] [--name NAME]
+                               applogger stop    [--scope user|system] [--name NAME]
+                               applogger restart [--scope user|system] [--name NAME]
+
+                        Starts, stops or restarts the background service that
+                        'applogger service install' registered. Short for
+                        'applogger service start|stop|restart', with the same options,
+                        output and exit codes.
+
+                          --scope SCOPE    user (default) or system; system needs root or an
+                                           elevated prompt
+                          --name NAME      service name (default applogger)
+
+                        No service installed yet? Run 'applogger service install --config FILE'.
+                        To run in the foreground instead, use 'applogger run'.
                         """;
             case "skill":
                 return """

@@ -411,6 +411,8 @@ applogger [command] [options]
   tail     [--config FILE] <source> | --file PATH [--lines N]
                                       Print the last lines once and exit
   service  <install|uninstall|start|stop|restart|status|print> …   (see §8)
+  start | stop | restart  [--scope user|system] [--name NAME]
+                                      Short for service start|stop|restart
   skill    <list|install|uninstall|show> …   Install the agent skill (see §12)
   version                             Print version, Java, OS
   help     [command]
@@ -445,6 +447,11 @@ applogger [command] [options]
 - `run` installs a shutdown hook that closes the `App`; logs
   `App Logger <version> listening on http://<host>:<port>` once ready.
 - `service …` delegates to `com.yarlis.applogger.service.ServiceCli.run(List<String>, PrintStream out, PrintStream err)`.
+- `start`, `stop` and `restart` are shortcuts: `applogger start ARGS` is exactly
+  `applogger service start ARGS` (same options, output and exit codes), likewise `stop`
+  and `restart`. They control an installed service and never start App Logger in the
+  foreground (`run` does that). `help start|stop|restart` and `--help` on them print
+  their own short help.
 - `setup` asks: log file path(s) (+ name, lines, interval for each), HTTP port,
   bind scope (this machine only / all interfaces → generates and prints a random
   32-char token), where to save the config, then **run mode**: (1) run now in the
@@ -489,6 +496,7 @@ applogger service install   [--scope user|system] [--name NAME] [--config FILE] 
                             [--run-as USER[:GROUP]] [--force] [--dry-run]
 applogger service uninstall [--scope …] [--name NAME]
 applogger service start|stop|restart|status [--scope …] [--name NAME]
+applogger start|stop|restart                [--scope …] [--name NAME]                          # same as service start|stop|restart
 applogger service print     [--scope …] [--name NAME] [--config FILE] [--mode …] [--run-as …]
                             [--start …] [--window …] [--days …]                                  # change nothing
 ```
