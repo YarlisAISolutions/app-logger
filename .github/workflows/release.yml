@@ -217,7 +217,9 @@ jobs:
   # launcher downloads the GitHub Release of its own version. npm trusted publishing (OIDC):
   # no npm token is stored, so none can expire or leak. On npmjs.com,
   # @app-logger/app-logger > Settings > Trusted publisher names this repository and
-  # release.yml. The repository is public, so npm attaches provenance.
+  # release.yml, with direct `npm publish` enabled under Allowed actions (new trusted
+  # publishers allow only `npm stage publish` by default). The repository is public, so
+  # npm attaches provenance.
   npm:
     needs: [verify, publish]
     runs-on: ubuntu-latest

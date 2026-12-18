@@ -178,7 +178,7 @@ The unscoped name `app-logger` belongs to an unrelated package, so this one live
 
 The package version must equal the repository's `VERSION` file. A test checks it, and `npm pack` and `npm publish` refuse to run when they differ.
 
-One-time setup, by an owner of the `@app-logger` organisation on npmjs.com: open `@app-logger/app-logger`, *Settings*, *Trusted publisher*, choose GitHub Actions, and enter organisation `YarlisAISolutions`, repository `app-logger`, workflow `release.yml`, no environment. Then, under *Publishing access*, choose "Require two-factor authentication and disallow tokens".
+One-time setup, by an owner of the `@app-logger` organisation on npmjs.com: open `@app-logger/app-logger`, *Settings*, *Trusted publisher*, choose GitHub Actions, and enter organisation `YarlisAISolutions`, repository `app-logger`, workflow `release.yml`, no environment. Under *Allowed actions*, enable direct publishing with `npm publish` (new trusted publishers allow only `npm stage publish` by default, which causes `npm publish` in this workflow to fail). Then, under *Publishing access*, choose "Require two-factor authentication and disallow tokens".
 
 Before tagging, check what would be published:
 
