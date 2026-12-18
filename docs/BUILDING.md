@@ -231,7 +231,9 @@ builds and smoke-tests the six archives (with `SOURCE_DATE_EPOCH` set to the
 commit time), runs the installer end-to-end test on each, and creates the GitHub Release with the archives, their `.sha256`
 files, a combined `SHA256SUMS` and the plain `applogger-<version>.jar` (runs on
 any Java 17+). Versions containing `-` are published as pre-releases. Release
-notes are generated from the merged pull requests.
+notes are generated from the merged pull requests. Its last job publishes the npx
+launcher `@app-logger/app-logger` to npm with trusted publishing; see
+[npm/README.md](../npm/README.md#for-the-maintainer-publishing).
 
 The one-line installers read `SHA256SUMS` of the latest release to learn the version
 and the checksum, so the archive names and that file must keep their form

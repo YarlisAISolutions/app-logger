@@ -1,6 +1,7 @@
 # App Logger release: on a version tag, build the six platform archives (each with a
-# bundled Java runtime), smoke-test them, and publish a GitHub Release with the
-# archives, their checksums, a combined SHA256SUMS and the plain JAR.
+# bundled Java runtime), smoke-test them, publish a GitHub Release with the
+# archives, their checksums, a combined SHA256SUMS and the plain JAR, then publish
+# the npx launcher to npm with trusted publishing.
 # Third-party policy: only official GitHub `actions/*` actions are used, each pinned
 # to a full commit SHA (the organisation requires it) with the release tag in a
 # trailing comment. Expressions are never pasted into `run:`
@@ -211,3 +212,49 @@ jobs:
             --title "App Logger $VERSION" --generate-notes "${flags[@]}" \
             applogger-"$VERSION"-*.tar.gz applogger-"$VERSION"-*.zip \
             applogger-"$VERSION"-*.sha256 "applogger-$VERSION.jar" SHA256SUMS
+
+  # The npx launcher (npm/) as @app-logger/app-logger. It runs after `publish` because the
+  # launcher downloads the GitHub Release of its own version. npm trusted publishing (OIDC):
+  # no npm token is stored, so none can expire or leak. On npmjs.com,
+  # @app-logger/app-logger > Settings > Trusted publisher names this repository and
+  # release.yml. The repository is public, so npm attaches provenance.
+  npm:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: npm 11.5.1 or later (trusted publishing needs it)
+        run: npm install -g npm@^11.5.1
+
+      - name: Test the launcher
+        working-directory: npm
+        run: node --test
+
+      - name: Publish to npm
+        working-directory: npm
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if npm view "@app-logger/app-logger@$VERSION" version >/dev/null 2>&1; then
+            echo "@app-logger/app-logger@$VERSION is already on npm"
+            exit 0
+          fi
+          flags=(--provenance)
+          if [ "$PRERELEASE" = true ]; then flags+=(--tag next); fi
+          npm publish "${flags[@]}"

@@ -458,7 +458,7 @@ GitHub Actions workflows:
 | Workflow | Jobs |
 |---|---|
 | `ci.yml` (push to `main`, pull requests) | **build** on six runners (Linux x64/arm64, macOS arm64/x64, Windows x64/arm64): `java build/Build.java all dist`, smoke test of the bundled launcher (`ci/smoke.sh`, `ci/smoke.ps1`), service end-to-end tests (`ci/e2e-service.sh` for user and system scope, `ci/e2e-service.ps1` for native, task and user). **compat**: the test suite on Java 17 and 21 on Linux, macOS and Windows. **docker**: build the image and test it against a mounted log. **ci-ok**: single required check. |
-| `release.yml` (tags `vX.Y.Z`) | Verify the tagged commit is on `main` and the tag matches `VERSION`, build and smoke-test the six archives with `SOURCE_DATE_EPOCH` from the tagged commit, then publish a GitHub Release with the archives, their `.sha256` files, `applogger-<version>.jar` and a combined `SHA256SUMS`. |
+| `release.yml` (tags `vX.Y.Z`) | Verify the tagged commit is on `main` and the tag matches `VERSION`, build and smoke-test the six archives with `SOURCE_DATE_EPOCH` from the tagged commit, then publish a GitHub Release with the archives, their `.sha256` files, `applogger-<version>.jar` and a combined `SHA256SUMS`, and publish the npx launcher `@app-logger/app-logger` to npm with trusted publishing (OIDC, provenance, no stored token). |
 
 `jlink` cannot cross-link to another OS or CPU, which is why every archive is built on
 its own runner.
