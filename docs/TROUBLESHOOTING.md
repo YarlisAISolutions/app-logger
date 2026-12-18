@@ -33,7 +33,7 @@ level = debug
 Debug output adds one line per scan:
 
 ```text
-2026-12-10T00:40:42.511Z INFO  App Logger 0.1.1 listening on http://127.0.0.1:8765
+2026-12-10T00:40:42.511Z INFO  App Logger 0.2.0 listening on http://127.0.0.1:8765
 2026-12-10T00:40:42.518Z INFO  config /etc/applogger/applogger.conf, 8 source(s)
 2026-12-10T00:40:42.530Z DEBUG source 'ps': ok
 2026-12-10T00:40:42.538Z DEBUG scanned 'ps' at 2026-12-10T00:40:42.523879445Z: ok, 3 lines in 4 ms
@@ -172,8 +172,8 @@ To install anyway (not recommended), add --force.
 The reliable fix is a fresh, root-owned copy:
 
 ```sh
-sudo tar xzf applogger-0.1.1-linux-x64.tar.gz -C /opt          # entries are owned by root
-sudo mv /opt/applogger-0.1.1-linux-x64 /opt/applogger
+sudo tar xzf applogger-0.2.0-linux-x64.tar.gz -C /opt          # entries are owned by root
+sudo mv /opt/applogger-0.2.0-linux-x64 /opt/applogger
 sudo install -d -m 755 -o root /etc/applogger
 sudo install -m 600 -o root ~/.config/applogger/applogger.conf /etc/applogger/applogger.conf
 sudo /opt/applogger/bin/applogger service install --scope system --config /etc/applogger/applogger.conf
@@ -225,7 +225,7 @@ Gatekeeper blocks unsigned executables that have it, including the bundled
 attribute from the unpacked folder:
 
 ```sh
-xattr -dr com.apple.quarantine applogger-0.1.1-macos-arm64
+xattr -dr com.apple.quarantine applogger-0.2.0-macos-arm64
 ```
 
 Downloads made with `curl` are normally not quarantined.
@@ -237,8 +237,8 @@ unpacking, check the hash, then unblock the archive so the extracted files do no
 inherit the mark:
 
 ```powershell
-Get-FileHash applogger-0.1.1-windows-x64.zip -Algorithm SHA256
-Unblock-File applogger-0.1.1-windows-x64.zip
+Get-FileHash applogger-0.2.0-windows-x64.zip -Algorithm SHA256
+Unblock-File applogger-0.2.0-windows-x64.zip
 ```
 
 Or right-click the `.zip` > **Properties** > tick **Unblock** > **OK**. If a SmartScreen

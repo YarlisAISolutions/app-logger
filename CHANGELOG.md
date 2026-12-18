@@ -6,6 +6,8 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Added
 
 - **`applogger start`, `stop` and `restart`.** Top-level shortcuts for
@@ -26,6 +28,10 @@ The format follows Keep a Changelog, and the project uses Semantic Versioning.
   folded states are remembered in the browser.
 
 ### Changed
+
+- **npm publishing.** The Release workflow now publishes the npx launcher
+  `@app-logger/app-logger` itself, with npm trusted publishing (no stored token) and
+  provenance, after the GitHub Release exists.
 
 - **Dashboard.** The GitHub link is no longer shown in the top bar. A source whose
   label equals its name shows it once, and each status explains itself on hover.
@@ -190,6 +196,7 @@ First public release.
   error for service commands too.
 - Releases are published only from tags whose commit is on `main`.
 
-[Unreleased]: https://github.com/YarlisAISolutions/app-logger/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/YarlisAISolutions/app-logger/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/YarlisAISolutions/app-logger/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/YarlisAISolutions/app-logger/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/YarlisAISolutions/app-logger/releases/tag/v0.1.0

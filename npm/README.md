@@ -66,7 +66,7 @@ The same names as the installers use.
 
 | Variable | Meaning |
 |---|---|
-| `APPLOGGER_VERSION` | Install this release (for example `0.1.1`) instead of the package's version. Replaces another installed version, older or newer. |
+| `APPLOGGER_VERSION` | Install this release (for example `0.2.0`) instead of the package's version. Replaces another installed version, older or newer. |
 | `APPLOGGER_INSTALL_DIR` | Install directory. It must be a directory of its own: empty, absent, or an earlier App Logger. |
 | `APPLOGGER_BASE_URL` | A release mirror: an `https` URL, or a local directory laid out like the releases page (`download/v<version>/SHA256SUMS` and the archive next to it). A `file://` URL also names a local directory. |
 
