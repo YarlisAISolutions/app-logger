@@ -120,7 +120,7 @@ Options go after `sh -s --`, or in environment variables:
 
 | `install.sh` | `install.ps1` | Environment variable | Meaning |
 |---|---|---|---|
-| `--version 0.1.1` | `-Version 0.1.1` | `APPLOGGER_VERSION` | Install this release instead of the latest. |
+| `--version 0.2.0` | `-Version 0.2.0` | `APPLOGGER_VERSION` | Install this release instead of the latest. |
 | `--dir DIR` | `-InstallDir DIR` | `APPLOGGER_INSTALL_DIR` | Install directory. |
 | `--bin-dir DIR` | | `APPLOGGER_BIN_DIR` | Where the `applogger` command link goes. |
 | `--no-path-update` | `-NoPathUpdate` | `APPLOGGER_NO_PATH_UPDATE=1` | Leave the `PATH` alone (shell start-up file; on Windows the user `PATH`). |
@@ -131,7 +131,7 @@ Options go after `sh -s --`, or in environment variables:
 
 ```sh
 # a pinned version, then straight into the guided setup
-curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh | sh -s -- --version 0.1.1 --setup
+curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh | sh -s -- --version 0.2.0 --setup
 
 # system-wide, root-owned (what a system service requires)
 curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh | sudo sh -s -- --dir /opt/applogger --bin-dir /usr/local/bin
@@ -139,7 +139,7 @@ curl -fsSL https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/i
 
 ```powershell
 # with arguments, run the script as a block instead of piping it to iex
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.ps1))) -Version 0.1.1 -Setup
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.ps1))) -Version 0.2.0 -Setup
 ```
 
 Prefer to read a script before you run it? Download it, read it, then run it: `curl -fsSLO https://raw.githubusercontent.com/YarlisAISolutions/app-logger/main/install.sh && less install.sh && sh install.sh`.
@@ -158,12 +158,12 @@ Download the archive for your machine from the [releases page](https://github.co
 
 | OS | CPU | Archive |
 |---|---|---|
-| Linux | x64 | `applogger-0.1.1-linux-x64.tar.gz` |
-| Linux | arm64 | `applogger-0.1.1-linux-arm64.tar.gz` |
-| macOS | Apple silicon | `applogger-0.1.1-macos-arm64.tar.gz` |
-| macOS | Intel | `applogger-0.1.1-macos-x64.tar.gz` |
-| Windows | x64 | `applogger-0.1.1-windows-x64.zip` |
-| Windows | arm64 | `applogger-0.1.1-windows-arm64.zip` |
+| Linux | x64 | `applogger-0.2.0-linux-x64.tar.gz` |
+| Linux | arm64 | `applogger-0.2.0-linux-arm64.tar.gz` |
+| macOS | Apple silicon | `applogger-0.2.0-macos-arm64.tar.gz` |
+| macOS | Intel | `applogger-0.2.0-macos-x64.tar.gz` |
+| Windows | x64 | `applogger-0.2.0-windows-x64.zip` |
+| Windows | arm64 | `applogger-0.2.0-windows-arm64.zip` |
 
 `SHA256SUMS` on the same page lists the checksum of every file.
 
@@ -171,8 +171,8 @@ Download the archive for your machine from the [releases page](https://github.co
 
 1. Download the archive and the checksums:
    ```sh
-   curl -LO https://github.com/YarlisAISolutions/app-logger/releases/download/v0.1.1/applogger-0.1.1-linux-x64.tar.gz
-   curl -LO https://github.com/YarlisAISolutions/app-logger/releases/download/v0.1.1/SHA256SUMS
+   curl -LO https://github.com/YarlisAISolutions/app-logger/releases/download/v0.2.0/applogger-0.2.0-linux-x64.tar.gz
+   curl -LO https://github.com/YarlisAISolutions/app-logger/releases/download/v0.2.0/SHA256SUMS
    ```
 2. Verify it (on macOS use `shasum -a 256 --ignore-missing -c SHA256SUMS`):
    ```sh
@@ -180,8 +180,8 @@ Download the archive for your machine from the [releases page](https://github.co
    ```
 3. Unpack it as root to a stable location. A background service runs from wherever you unpack it, so do not use a temporary folder. Every entry in the archive is owned by root (`0:0`), so this gives a root-owned tree, which a system service requires:
    ```sh
-   sudo tar xzf applogger-0.1.1-linux-x64.tar.gz -C /opt
-   sudo mv /opt/applogger-0.1.1-linux-x64 /opt/applogger
+   sudo tar xzf applogger-0.2.0-linux-x64.tar.gz -C /opt
+   sudo mv /opt/applogger-0.2.0-linux-x64 /opt/applogger
    sudo ln -s /opt/applogger/bin/applogger /usr/local/bin/applogger   # optional: put it on the PATH
    ```
 4. Run the setup wizard. Press Enter to accept a default:
@@ -195,13 +195,13 @@ On macOS, a browser download is quarantined by Gatekeeper; see [macOS says the a
 
 1. Download and check:
    ```powershell
-   Invoke-WebRequest https://github.com/YarlisAISolutions/app-logger/releases/download/v0.1.1/applogger-0.1.1-windows-x64.zip -OutFile applogger-0.1.1-windows-x64.zip
-   Get-FileHash applogger-0.1.1-windows-x64.zip -Algorithm SHA256   # compare with SHA256SUMS
+   Invoke-WebRequest https://github.com/YarlisAISolutions/app-logger/releases/download/v0.2.0/applogger-0.2.0-windows-x64.zip -OutFile applogger-0.2.0-windows-x64.zip
+   Get-FileHash applogger-0.2.0-windows-x64.zip -Algorithm SHA256   # compare with SHA256SUMS
    ```
 2. Unpack it to `C:\Program Files\App Logger` from an elevated prompt (right-click PowerShell > Run as administrator). Only administrators can change files there, which matters if you later run App Logger as a system service. Never use a folder created directly under `C:\` or in a user profile for a system service: other accounts can write there by default.
    ```powershell
-   Expand-Archive applogger-0.1.1-windows-x64.zip -DestinationPath 'C:\Program Files'
-   Rename-Item 'C:\Program Files\applogger-0.1.1-windows-x64' 'App Logger'
+   Expand-Archive applogger-0.2.0-windows-x64.zip -DestinationPath 'C:\Program Files'
+   Rename-Item 'C:\Program Files\applogger-0.2.0-windows-x64' 'App Logger'
    ```
 3. Run the wizard:
    ```powershell
@@ -212,7 +212,7 @@ A real wizard session looks like this (answers typed after each prompt; an empty
 
 ```text
 $ applogger setup
-App Logger 0.1.1 setup
+App Logger 0.2.0 setup
 Press Enter to accept the [default] answer.
 
 Log file 1
@@ -278,17 +278,17 @@ The default save location is your user configuration directory, which is part of
 
 Use this when the machine already has Java and you prefer a single file.
 
-1. Download `applogger-0.1.1.jar` from the [releases page](https://github.com/YarlisAISolutions/app-logger/releases).
+1. Download `applogger-0.2.0.jar` from the [releases page](https://github.com/YarlisAISolutions/app-logger/releases).
 2. Check your Java: `java -version` must report 17 or newer.
 3. Run any command with `java -jar`:
    ```sh
-   java -jar applogger-0.1.1.jar version
-   java -jar applogger-0.1.1.jar setup
+   java -jar applogger-0.2.0.jar version
+   java -jar applogger-0.2.0.jar setup
    ```
 
 ```text
-$ java -jar applogger-0.1.1.jar version
-App Logger 0.1.1
+$ java -jar applogger-0.2.0.jar version
+App Logger 0.2.0
 Java 21.0.13.1 (Ubuntu)
 OS   Linux 6.18.44-fc-v1478 (x64)
 ```
@@ -304,7 +304,7 @@ applogger run --file /path/to/app.log --lines 100 --interval 30s
 ```
 
 ```text
-2026-12-10T00:43:04.733Z INFO  App Logger 0.1.1 listening on http://127.0.0.1:8765
+2026-12-10T00:43:04.733Z INFO  App Logger 0.2.0 listening on http://127.0.0.1:8765
 ```
 
 - `--file` may be repeated and accepts globs (quote them so your shell does not expand them).
@@ -336,7 +336,7 @@ In a second terminal:
 curl -s http://127.0.0.1:8765/api/v1/health
 ```
 ```json
-{"status":"UP","version":"0.1.1"}
+{"status":"UP","version":"0.2.0"}
 ```
 
 ```sh
@@ -673,7 +673,7 @@ Base URL: `http://<host>:<port>`. Only `GET` and `HEAD` are allowed (plus `OPTIO
 
 | Route | Token needed | Returns |
 |---|---|---|
-| `GET /api/v1/health` | no | `{"status":"UP","version":"0.1.1"}` |
+| `GET /api/v1/health` | no | `{"status":"UP","version":"0.2.0"}` |
 | `GET /api/v1/info` | yes | Server details: version, start time, uptime, Java, OS, PID, config file, source count, whether auth is on |
 | `GET /api/v1/sources` | yes | Summary of every source |
 | `GET /api/v1/sources/{name}` | yes | Full snapshot of one source, including its lines (JSON) |
@@ -1049,9 +1049,9 @@ Report vulnerabilities privately through [GitHub's private vulnerability reporti
 <!-- platform-support:start -->
 | OS | Architectures | Release archive | Plain JAR | Service mechanism | Tested in CI |
 |---|---|---|---|---|---|
-| Linux (glibc) | x64, arm64 | `applogger-0.1.1-linux-x64.tar.gz`, `applogger-0.1.1-linux-arm64.tar.gz` | Java 17+ | systemd (user and system) | Build, unit tests, smoke test, service install (user and system) on `ubuntu-latest` and `ubuntu-24.04-arm` |
-| macOS | arm64, x64 | `applogger-0.1.1-macos-arm64.tar.gz`, `applogger-0.1.1-macos-x64.tar.gz` | Java 17+ | launchd (agent and daemon) | Build, unit tests, smoke test, service install (user and system) on `macos-latest` and `macos-15-intel` |
-| Windows | x64, arm64 | `applogger-0.1.1-windows-x64.zip`, `applogger-0.1.1-windows-arm64.zip` | Java 17+ (native service needs 22+) | Native Windows service or Task Scheduler | Build, unit tests, smoke test, service install (native, task, user) on `windows-latest` and `windows-11-arm` |
+| Linux (glibc) | x64, arm64 | `applogger-0.2.0-linux-x64.tar.gz`, `applogger-0.2.0-linux-arm64.tar.gz` | Java 17+ | systemd (user and system) | Build, unit tests, smoke test, service install (user and system) on `ubuntu-latest` and `ubuntu-24.04-arm` |
+| macOS | arm64, x64 | `applogger-0.2.0-macos-arm64.tar.gz`, `applogger-0.2.0-macos-x64.tar.gz` | Java 17+ | launchd (agent and daemon) | Build, unit tests, smoke test, service install (user and system) on `macos-latest` and `macos-15-intel` |
+| Windows | x64, arm64 | `applogger-0.2.0-windows-x64.zip`, `applogger-0.2.0-windows-arm64.zip` | Java 17+ (native service needs 22+) | Native Windows service or Task Scheduler | Build, unit tests, smoke test, service install (native, task, user) on `windows-latest` and `windows-11-arm` |
 | Other (e.g. Alpine, BSD) | any with Java 17+ | — | Java 17+ | none (`service print` shows a `nohup` recipe) | not tested |
 
 The test suite also runs on Java 17 and 21 on Linux, macOS and Windows. Release archives bundle a Java 25 runtime built with `jlink` (Eclipse Temurin; Azul Zulu on Windows arm64). Archives are not code-signed.
@@ -1142,12 +1142,12 @@ Run `applogger service status [--scope system]`, then read the service's log: Li
 <a id="macos-says-cannot-be-opened"></a>**macOS says the app "cannot be opened" or "is damaged"**
 The archives are not signed or notarised, and files downloaded with a browser carry the quarantine attribute. After checking the checksum, remove it from the unpacked folder:
 ```sh
-xattr -dr com.apple.quarantine applogger-0.1.1-macos-arm64
+xattr -dr com.apple.quarantine applogger-0.2.0-macos-arm64
 ```
 Downloads made with `curl` are normally not quarantined.
 
 **Windows SmartScreen warns about the app**
-The archives are not code-signed. Before unpacking, right-click the `.zip` > Properties > tick **Unblock**, or run `Unblock-File applogger-0.1.1-windows-x64.zip`. If a "Windows protected your PC" dialog still appears, choose **More info** > **Run anyway** only if the checksum matched `SHA256SUMS`.
+The archives are not code-signed. Before unpacking, right-click the `.zip` > Properties > tick **Unblock**, or run `Unblock-File applogger-0.2.0-windows-x64.zip`. If a "Windows protected your PC" dialog still appears, choose **More info** > **Run anyway** only if the checksum matched `SHA256SUMS`.
 
 **Lines look like `l i n e   o n e` or contain odd characters**
 The file is not UTF-8. PowerShell 5.1 redirection (`>`) and many Windows tools write UTF-16LE. Set `charset = UTF-16LE` (or `UTF-16` when the file starts with a byte-order mark), or `windows-1252` for legacy Windows text.

@@ -27,7 +27,7 @@ On Windows, write `java build\Build.java …`.
 - Tests run against `out/applogger.jar`, so on JDK 22+ the multi-release overlay is
   what gets tested.
 - `dist` builds `out/dist/applogger-<version>-<os>-<arch>/` with a `jlink` runtime.
-  Check it like a user would: `ci/smoke.sh out/dist/applogger-0.1.1-linux-x64`, or
+  Check it like a user would: `ci/smoke.sh out/dist/applogger-0.2.0-linux-x64`, or
   `ci\smoke.ps1 -DistDir …` on Windows.
 
 Details: [docs/BUILDING.md](docs/BUILDING.md). How the code fits together:
