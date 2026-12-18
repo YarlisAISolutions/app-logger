@@ -172,26 +172,28 @@ The tests use Node's built-in test runner and no network. They build a small sta
 
 ## For the maintainer: publishing
 
-Publishing to npm is a manual step. No workflow in this repository publishes the package. The unscoped name `app-logger` belongs to an unrelated package, so this one lives in the `@app-logger` npm organisation. Without a published version, `npx @app-logger/app-logger` fails with npm's "404 Not Found"; the launcher can still be run from a checkout with `node npm/bin/applogger.js <arguments>`.
+The Release workflow (`.github/workflows/release.yml`) publishes the package. Its `npm` job runs after the GitHub Release exists, because the launcher installs the release with its own version number. It tests the launcher, then runs `npm publish --provenance` with npm trusted publishing (OIDC): no npm token is stored anywhere, so none can expire or leak. A version that is already on npm is skipped. A pre-release (a version with `-`) goes to the `next` dist-tag, not `latest`.
+
+The unscoped name `app-logger` belongs to an unrelated package, so this one lives in the `@app-logger` npm organisation. Without a published version, `npx @app-logger/app-logger` fails with npm's "404 Not Found"; the launcher can still be run from a checkout with `node npm/bin/applogger.js <arguments>`.
 
 The package version must equal the repository's `VERSION` file. A test checks it, and `npm pack` and `npm publish` refuse to run when they differ.
 
-1. Release App Logger first: push the `vX.Y.Z` tag and wait for the Release workflow to publish the archives and `SHA256SUMS`. The launcher installs the GitHub release with its own version number, so the release must exist before the package does.
-2. Check the launcher against the real release, into a scratch directory:
-   ```sh
-   APPLOGGER_INSTALL_DIR=/tmp/applogger-check node npm/bin/applogger.js version
-   ```
-3. Run the tests and look at what would be published:
-   ```sh
-   cd npm
-   node --test
-   npm pack --dry-run
-   ```
-   The list must hold `bin/`, `lib/`, `package.json`, `README.md`, `LICENSE` and `NOTICE`, and nothing else. `LICENSE` and `NOTICE` are copied from the repository root when the package is packed.
-4. Publish, signed in to npm as a member of the `@app-logger` organisation with publish rights:
-   ```sh
-   npm publish
-   ```
-   `publishConfig.access` is `public`, which a scoped package needs to be installable by everyone.
+One-time setup, by an owner of the `@app-logger` organisation on npmjs.com: open `@app-logger/app-logger`, *Settings*, *Trusted publisher*, choose GitHub Actions, and enter organisation `YarlisAISolutions`, repository `app-logger`, workflow `release.yml`, no environment. Then, under *Publishing access*, choose "Require two-factor authentication and disallow tokens".
+
+Before tagging, check what would be published:
+
+```sh
+cd npm
+node --test
+npm pack --dry-run
+```
+
+The list must hold `bin/`, `lib/`, `package.json`, `README.md`, `LICENSE` and `NOTICE`, and nothing else. `LICENSE` and `NOTICE` are copied from the repository root when the package is packed.
+
+After the workflow finishes, check the launcher against the real release, into a scratch directory:
+
+```sh
+APPLOGGER_INSTALL_DIR=/tmp/applogger-check npx @app-logger/app-logger version
+```
 
 For the next release, change the version in `VERSION`, `.claude-plugin/plugin.json` and `npm/package.json` together.
